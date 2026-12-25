@@ -1,0 +1,181 @@
+import {
+  Alert,
+  Box,
+  Chip,
+  IconButton,
+  MenuItem,
+  Paper,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from "@mui/material";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
+import { useCallback, useEffect, useState } from "react";
+
+import type { ApiClient } from "../api/client";
+import type { ItemRow, ReviewStatus } from "../api/types";
+import { categoryColor, categoryLabel, formatBytes, formatScore } from "../format";
+import { useI18n } from "../i18n";
+
+interface BrowserProps {
+  client: ApiClient;
+  onOpenItem: (itemId: string) => void;
+}
+
+const PAGE_SIZE = 25;
+
+export default function Browser({ client, onOpenItem }: BrowserProps) {
+  const { t } = useI18n();
+  const [items, setItems] = useState<ItemRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [category, setCategory] = useState("");
+  const [reviewStatus, setReviewStatus] = useState("");
+  const [search, setSearch] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    client
+      .getItems({
+        category: category || undefined,
+        review_status: (reviewStatus || undefined) as ReviewStatus | undefined,
+        q: search || undefined,
+        limit: PAGE_SIZE,
+        offset,
+      })
+      .then((response) => {
+        setItems(response.items);
+        setTotal(response.total);
+        setError(null);
+      })
+      .catch((err) => setError(String(err)));
+  }, [client, category, reviewStatus, search, offset]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const currentPage = Math.floor(offset / PAGE_SIZE) + 1;
+
+  return (
+    <Box sx={{ display: "grid", gap: 2 }}>
+      {error && <Alert severity="error">{error}</Alert>}
+
+      <Box sx={{ display: "flex", gap: 2, flexWrap: "wrap" }}>
+        <TextField
+          size="small"
+          label={t("search")}
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setOffset(0);
+          }}
+        />
+        <TextField
+          size="small"
+          select
+          label={t("columnCategory")}
+          value={category}
+          onChange={(e) => {
+            setCategory(e.target.value);
+            setOffset(0);
+          }}
+          sx={{ minWidth: 180 }}
+        >
+          <MenuItem value="">{t("allCategories")}</MenuItem>
+          <MenuItem value="keep">{t("keep")}</MenuItem>
+          <MenuItem value="review">{t("review")}</MenuItem>
+          <MenuItem value="discard-candidate">{t("discardCandidate")}</MenuItem>
+        </TextField>
+        <TextField
+          size="small"
+          select
+          label={t("columnReview")}
+          value={reviewStatus}
+          onChange={(e) => {
+            setReviewStatus(e.target.value);
+            setOffset(0);
+          }}
+          sx={{ minWidth: 180 }}
+        >
+          <MenuItem value="">{t("allReviewStates")}</MenuItem>
+          <MenuItem value="none">none</MenuItem>
+          <MenuItem value="reviewed">reviewed</MenuItem>
+          <MenuItem value="ignored">ignored</MenuItem>
+        </TextField>
+      </Box>
+
+      <Paper>
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>{t("columnPath")}</TableCell>
+              <TableCell>{t("columnType")}</TableCell>
+              <TableCell align="right">{t("columnSize")}</TableCell>
+              <TableCell align="right">{t("columnScore")}</TableCell>
+              <TableCell>{t("columnCategory")}</TableCell>
+              <TableCell>{t("columnReview")}</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {items.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={6}>
+                  <Typography color="text.secondary">{t("noItems")}</Typography>
+                </TableCell>
+              </TableRow>
+            )}
+            {items.map((item) => (
+              <TableRow
+                key={item.item_id}
+                hover
+                sx={{ cursor: "pointer" }}
+                onClick={() => onOpenItem(item.item_id)}
+              >
+                <TableCell sx={{ maxWidth: 380, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {item.path}
+                </TableCell>
+                <TableCell>{item.media_type}</TableCell>
+                <TableCell align="right">{formatBytes(item.size_bytes)}</TableCell>
+                <TableCell align="right">{formatScore(item.total_score)}</TableCell>
+                <TableCell>
+                  <Chip
+                    size="small"
+                    label={categoryLabel(item.category)}
+                    color={categoryColor(item.category)}
+                    variant="outlined"
+                  />
+                </TableCell>
+                <TableCell>{item.review_status}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Paper>
+
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1, justifyContent: "flex-end" }}>
+        <Typography variant="body2" color="text.secondary">
+          {currentPage} / {pageCount}
+        </Typography>
+        <IconButton
+          disabled={offset === 0}
+          onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+        >
+          <ArrowBackIcon />
+        </IconButton>
+        <IconButton
+          disabled={offset + PAGE_SIZE >= total}
+          onClick={() => setOffset(offset + PAGE_SIZE)}
+        >
+          <ArrowForwardIcon />
+        </IconButton>
+      </Box>
+    </Box>
+  );
+}

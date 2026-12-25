@@ -1,0 +1,72 @@
+import { useMemo, useState } from "react";
+
+import { ApiClient, TOKEN_STORAGE_KEY } from "./api/client";
+import Layout, { type ViewName } from "./components/Layout";
+import AuthGate from "./pages/AuthGate";
+import Browser from "./pages/Browser";
+import Dashboard from "./pages/Dashboard";
+import ItemDetail from "./pages/ItemDetail";
+import SettingsPage from "./pages/SettingsPage";
+
+export interface View {
+  name: ViewName;
+  itemId?: string;
+}
+
+export default function App() {
+  const [token, setToken] = useState<string | null>(() =>
+    localStorage.getItem(TOKEN_STORAGE_KEY)
+  );
+  const [view, setView] = useState<View>({ name: "dashboard" });
+
+  const client = useMemo(() => new ApiClient("", token), [token]);
+
+  const handleAuthenticated = (newToken: string) => {
+    localStorage.setItem(TOKEN_STORAGE_KEY, newToken);
+    setToken(newToken);
+    setView({ name: "dashboard" });
+  };
+
+  const handleLogout = async () => {
+    try {
+      await client.logout();
+    } catch {
+      // Local state cleanup matters more than server-side session removal.
+    }
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    setToken(null);
+  };
+
+  if (!token) {
+    return <AuthGate client={client} onAuthenticated={handleAuthenticated} />;
+  }
+
+  const navigate = (name: ViewName) => {
+    if (name === "item") return; // items are opened from the browser only
+    setView({ name, itemId: undefined });
+  };
+
+  return (
+    <Layout
+      activeView={view.name}
+      onNavigate={navigate}
+      onLogout={handleLogout}
+    >
+      {view.name === "dashboard" && <Dashboard client={client} />}
+      {view.name === "browser" && (
+        <Browser
+          client={client}
+          onOpenItem={(itemId) => setView({ name: "item", itemId })}
+        />
+      )}
+      {view.name === "item" && view.itemId && (
+        <ItemDetail
+          client={client}
+          itemId={view.itemId}
+          onBack={() => setView({ name: "browser" })}
+        />
+      )}
+      {view.name === "settings" && <SettingsPage client={client} />}
+    </Layout>
+  );
+}

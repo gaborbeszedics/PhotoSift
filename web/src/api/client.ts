@@ -1,0 +1,150 @@
+/** Typed fetch wrapper for the SynologyPhotosManager backend API. */
+
+import type {
+  ItemDetail,
+  ItemListResponse,
+  ReviewStatus,
+  ScanStatus,
+  SettingsResponse,
+  StatsResponse,
+} from "./types";
+
+export const TOKEN_STORAGE_KEY = "spmanager.token";
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+    this.name = "ApiError";
+  }
+}
+
+export interface ItemQuery {
+  category?: string;
+  min_score?: number;
+  max_score?: number;
+  review_status?: ReviewStatus;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export class ApiClient {
+  private readonly baseUrl: string;
+  private token: string | null;
+
+  constructor(baseUrl = "", token: string | null = null) {
+    this.baseUrl = baseUrl;
+    this.token = token;
+  }
+
+  setToken(token: string | null): void {
+    this.token = token;
+  }
+
+  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const headers: Record<string, string> = {};
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (this.token) headers["Authorization"] = `Bearer ${this.token}`;
+    const response = await fetch(`${this.baseUrl}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await response.text();
+    let payload: unknown = null;
+    if (text) {
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        payload = null;
+      }
+    }
+    if (!response.ok) {
+      const message =
+        payload && typeof payload === "object" && "error" in payload
+          ? String((payload as { error: unknown }).error)
+          : `request failed (${response.status})`;
+      throw new ApiError(response.status, message);
+    }
+    return payload as T;
+  }
+
+  // -- auth ----------------------------------------------------------------
+
+  authStatus(): Promise<{ configured: boolean; authenticated: boolean }> {
+    return this.request("GET", "/api/auth/status");
+  }
+
+  setup(username: string, password: string): Promise<{ token: string }> {
+    return this.request("POST", "/api/auth/setup", { username, password });
+  }
+
+  login(username: string, password: string): Promise<{ token: string }> {
+    return this.request("POST", "/api/auth/login", { username, password });
+  }
+
+  logout(): Promise<{ ok: boolean }> {
+    return this.request("POST", "/api/auth/logout");
+  }
+
+  // -- items -----------------------------------------------------------------
+
+  getItems(query: ItemQuery = {}): Promise<ItemListResponse> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined && value !== null && value !== "") {
+        params.set(key, String(value));
+      }
+    }
+    const qs = params.toString();
+    return this.request("GET", `/api/items${qs ? `?${qs}` : ""}`);
+  }
+
+  getItem(itemId: string): Promise<ItemDetail> {
+    return this.request("GET", `/api/items/${encodeURIComponent(itemId)}`);
+  }
+
+  setReview(itemId: string, status: ReviewStatus): Promise<{ ok: boolean }> {
+    return this.request("PUT", `/api/items/${encodeURIComponent(itemId)}/review`, {
+      status,
+    });
+  }
+
+  // -- stats / scan ------------------------------------------------------------
+
+  getStats(): Promise<StatsResponse> {
+    return this.request("GET", "/api/stats");
+  }
+
+  startScan(): Promise<{ started: boolean }> {
+    return this.request("POST", "/api/scan");
+  }
+
+  getScanStatus(): Promise<ScanStatus> {
+    return this.request("GET", "/api/scan/status");
+  }
+
+  // Note: the backend also exposes SSE at /api/scan/events, but EventSource
+  // cannot send Authorization headers. The dashboard polls getScanStatus()
+  // for v1; SSE consumption (with token-in-query support) is a follow-up.
+
+  // -- settings -------------------------------------------------------------------
+
+  getSettings(): Promise<SettingsResponse> {
+    return this.request("GET", "/api/settings");
+  }
+
+  saveSettings(section: string, value: Record<string, unknown>): Promise<SettingsResponse> {
+    return this.request("PUT", "/api/settings", { [section]: value });
+  }
+
+  exportUrl(category?: string): string {
+    const params = new URLSearchParams();
+    if (category) params.set("category", category);
+    const qs = params.toString();
+    return `${this.baseUrl}/api/export${qs ? `?${qs}` : ""}`;
+  }
+}

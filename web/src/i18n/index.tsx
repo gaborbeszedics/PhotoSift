@@ -1,0 +1,123 @@
+/**
+ * Minimal i18n foundation (ADR-0010): message-catalog based, EN at launch,
+ * HU added in Phase 3c. Components translate via `useI18n().t("key")`.
+ */
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+
+export const LOCALE_STORAGE_KEY = "spmanager.locale";
+
+export const en = {
+  appTitle: "Synology Photos Manager",
+  navDashboard: "Dashboard",
+  navBrowser: "Browse",
+  navSettings: "Settings",
+  logout: "Sign out",
+
+  // Dashboard
+  totalItems: "Total items",
+  byCategory: "By category",
+  keep: "Keep",
+  review: "Review",
+  discardCandidate: "Discard candidates",
+  unscored: "Unscored",
+  scan: "Scan",
+  startScan: "Start scan",
+  scanIdle: "Idle",
+  scanRunning: "Running…",
+  scanDone: "Last scan finished",
+  scanError: "Scan failed",
+  lastReport: "Last report",
+  exportCsv: "Export CSV",
+
+  // Browser
+  search: "Search path…",
+  allCategories: "All categories",
+  allReviewStates: "All review states",
+  columnPath: "Path",
+  columnType: "Type",
+  columnSize: "Size",
+  columnScore: "Score",
+  columnCategory: "Category",
+  columnReview: "Review",
+  previous: "Previous",
+  next: "Next",
+  noItems: "No items match the current filters.",
+
+  // Detail
+  back: "Back",
+  scoreBreakdown: "Score breakdown",
+  technicalChecks: "Technical checks",
+  semanticAnalysis: "Semantic analysis",
+  duplicates: "Duplicate group",
+  markReviewed: "Mark reviewed",
+  markIgnored: "Mark ignored",
+  resetReview: "Reset review",
+  hardRule: "Hard rule",
+  passed: "Passed",
+  failed: "Failed",
+
+  // Settings
+  visionEndpoint: "Vision endpoint",
+  baseUrl: "Base URL",
+  apiKey: "API key (optional)",
+  model: "Model name",
+  scoring: "Scoring",
+  keepThreshold: "Keep threshold",
+  reviewThreshold: "Review threshold",
+  semanticWeight: "Semantic weight",
+  save: "Save",
+  saved: "Settings saved.",
+
+  // Auth
+  signIn: "Sign in",
+  setUp: "Create admin account",
+  username: "Username",
+  password: "Password",
+  invalidCredentials: "Invalid username or password.",
+  setupDone: "Account created — you are signed in.",
+} as const;
+
+export type MessageKey = keyof typeof en;
+
+const catalogs: Record<string, Readonly<Record<MessageKey, string>>> = { en };
+
+interface I18nValue {
+  locale: string;
+  setLocale: (locale: string) => void;
+  t: (key: MessageKey) => string;
+}
+
+const I18nContext = createContext<I18nValue | null>(null);
+
+export function I18nProvider({ children }: { children: ReactNode }) {
+  const [locale, setLocaleState] = useState<string>(
+    () => localStorage.getItem(LOCALE_STORAGE_KEY) ?? "en"
+  );
+
+  const setLocale = useCallback((next: string) => {
+    setLocaleState(next);
+    localStorage.setItem(LOCALE_STORAGE_KEY, next);
+  }, []);
+
+  const t = useCallback(
+    (key: MessageKey): string => catalogs[locale]?.[key] ?? en[key],
+    [locale]
+  );
+
+  const value = useMemo(() => ({ locale, setLocale, t }), [locale, setLocale, t]);
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+}
+
+export function useI18n(): I18nValue {
+  const context = useContext(I18nContext);
+  if (!context) throw new Error("useI18n must be used within I18nProvider");
+  return context;
+}

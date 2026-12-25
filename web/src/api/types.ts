@@ -1,0 +1,82 @@
+/** Types mirroring the backend API payloads (spmanager.api). */
+
+export interface ItemRow {
+  item_id: string;
+  path: string;
+  media_type: string;
+  size_bytes: number;
+  modified_at: number;
+  width: number | null;
+  height: number | null;
+  duration_seconds: number | null;
+  review_status: string;
+  total_score: number | null;
+  category: string | null;
+  hard_rule: string | null;
+}
+
+export interface ItemListResponse {
+  items: ItemRow[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface CheckRow {
+  check_name: string;
+  passed: number;
+  score: number;
+  details_json: string;
+  checked_at: number;
+}
+
+export interface SemanticPayload {
+  quality_score?: number;
+  relevance_score?: number;
+  description?: string;
+  tags?: string[];
+  issues?: string[];
+}
+
+export interface ItemDetail {
+  item: ItemRow & { first_seen_at: number; last_seen_at: number };
+  score: {
+    total_score: number;
+    category: string;
+    hard_rule: string | null;
+    details_json: string;
+  } | null;
+  checks: CheckRow[];
+  semantic: SemanticPayload | null;
+  duplicates: string[];
+}
+
+export interface ScanReport {
+  total_items: number;
+  new_items: number;
+  changed_items: number;
+  unchanged_items: number;
+  removed_items: number;
+  duplicate_groups: number;
+  analyzed_item_ids: string[];
+}
+
+export type ScanState = "idle" | "running" | "done" | "error";
+
+export interface ScanStatus {
+  state: ScanState;
+  last_report: ScanReport | null;
+  error: string | null;
+}
+
+export interface StatsResponse {
+  by_category: Record<string, number>;
+  total_items: number;
+  scan: ScanStatus;
+}
+
+export interface SettingsResponse {
+  settings: Record<string, Record<string, unknown>>;
+}
+
+export type ReviewStatus = "none" | "reviewed" | "ignored";
