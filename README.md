@@ -1,8 +1,11 @@
 # SynologyPhotosManager
 
+[![CI](https://github.com/gaborbeszedics/SynologyPhotosManager/actions/workflows/ci.yml/badge.svg)](https://github.com/gaborbeszedics/SynologyPhotosManager/actions/workflows/ci.yml)
+
 **AI-powered media quality analysis and organization add-on for Synology Photos.**
 
-> **Status:** 🚧 Planning / documentation phase. No functional code yet — see [docs/06-roadmap.md](docs/06-roadmap.md).
+> **Status:** 🚧 Early development. The analysis core, AI semantic layer, and web UI are implemented;
+> SPK packaging for Synology NAS is next — see [docs/06-roadmap.md](docs/06-roadmap.md).
 
 SynologyPhotosManager is a Synology NAS package that inspects the photos and videos stored in
 Synology Photos shared spaces, scores them for technical and semantic quality, and helps you find
@@ -73,6 +76,19 @@ AI-driven quality-scoring/cleanup add-on for Synology Photos. Closest related pr
 - [MeowAI](https://github.com/charlie-captain/MeowAI) — YOLO-based scene tagging written back into Synology Photos (tagging focus, not quality scoring).
 - [elodie](https://github.com/jmathai/elodie) — EXIF-based photo organization workflow.
 - [Immich](https://immich.app), PhotoPrism, LibrePhotos — full self-hosted photo platforms (a replacement, not an add-on).
+
+## Continuous integration
+
+Every push and pull request runs the full quality gate (see [.github/workflows/ci.yml](.github/workflows/ci.yml)):
+
+| Job | What it runs |
+|---|---|
+| `test` — Python 3.11 & 3.12 matrix | `ruff check`, `ruff format --check`, strict `mypy`, and the full `pytest` suite with a 90% coverage gate |
+| `web` — Node 22 | TypeScript typecheck, Vitest unit tests, production build, and the Playwright end-to-end journey suite against a seeded demo backend |
+
+The E2E suite covers the complete user journey — first-run setup, language toggle, scan,
+browse + item detail, review workflow, settings save, and CSV export (see
+[ADR-0006](docs/decisions/ADR-0006-testing-policy.md)).
 
 ## Privacy
 
