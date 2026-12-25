@@ -11,4 +11,8 @@ Michael Nygard's ADR pattern.
 | [0004](ADR-0004-documentation-language.md) | Documentation language: English | Accepted |
 | [0005](ADR-0005-repository-and-license.md) | Repository name and MIT license | Accepted |
 | [0006](ADR-0006-testing-policy.md) | Testing policy: tests ship with every implementation step | Accepted |
+| [0007](ADR-0007-media-source-api-first.md) | Media source: official API first, filesystem path later (user-selectable) | Accepted |
+| [0008](ADR-0008-incremental-polling.md) | Incremental detection via polling | Accepted |
+| [0009](ADR-0009-python-baseline.md) | Python 3.11 baseline and dependency strategy | Accepted |
+| [0010](ADR-0010-ui-auth-and-i18n.md) | Web UI authentication (local first, SSO later) and i18n (EN+HU at launch) | Accepted |
 | [0005](ADR-0005-repository-and-license.md) | Repository name and MIT license | Accepted |

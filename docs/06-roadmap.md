@@ -51,8 +51,8 @@ Phased delivery plan. Each phase ends with verifiable artifacts; open questions
 
 ## Phase 6 — Hardening & polish
 
-- Calibration helper, performance tuning for large libraries, i18n if decided (Q14),
-  documentation site, screenshots/GIFs for the README.
+- Calibration helper, performance tuning for large libraries, additional community languages
+  beyond EN/HU (Q14), documentation site, screenshots/GIFs for the README.
 
 ## Working agreements
 
