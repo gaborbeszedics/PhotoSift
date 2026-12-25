@@ -9,16 +9,19 @@ A scan cycle:
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 from dataclasses import dataclass, field
 
 from .checks import CheckConfig, run_technical_checks
 from .duplicates import cluster_duplicates, dhash_from_gray
-from .ffmpeg import CommandRunner, probe_media
+from .ffmpeg import CommandRunner, extract_jpeg_frame, probe_media
 from .models import MediaItem
+from .scoring import ScoringConfig, score_item
 from .source import MediaSource
 from .storage import ScanStore
+from .vision.analysis import SemanticAnalysis, VisionAnalyzer
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +58,8 @@ class IncrementalScanner:
         ffmpeg_bin: str = "ffmpeg",
         ffprobe_bin: str = "ffprobe",
         duplicate_threshold: int = 5,
+        analyzer: VisionAnalyzer | None = None,
+        scoring_config: ScoringConfig | None = None,
     ) -> None:
         self._source = source
         self._store = store
@@ -63,6 +68,8 @@ class IncrementalScanner:
         self._ffmpeg_bin = ffmpeg_bin
         self._ffprobe_bin = ffprobe_bin
         self._duplicate_threshold = duplicate_threshold
+        self._analyzer = analyzer
+        self._scoring_config = scoring_config or ScoringConfig()
 
     def scan(self) -> ScanReport:
         report = ScanReport()
@@ -139,7 +146,32 @@ class IncrementalScanner:
                 result.score,
                 json.dumps(result.details, sort_keys=True),
             )
+
+        semantic = self._semantic_analysis(item)
+        score = score_item(results, semantic, self._scoring_config)
+        self._store.save_item_score(
+            item.item_id,
+            score.total_score,
+            score.category.value,
+            score.hard_rule_triggered,
+            json.dumps(score.contributions, sort_keys=True),
+        )
         report.analyzed_item_ids.append(item.item_id)
+
+    def _semantic_analysis(self, item: MediaItem) -> SemanticAnalysis | None:
+        """Run semantic analysis when an analyzer is configured (best effort)."""
+        if self._analyzer is None or self._probe_runner is None:
+            return None
+        frame = extract_jpeg_frame(item.path, self._probe_runner, ffmpeg_bin=self._ffmpeg_bin)
+        if frame is None:
+            return None
+        frames_b64 = [base64.b64encode(frame).decode("ascii")]
+        return self._analyzer.analyze(
+            item,
+            frames_b64,
+            cache_get=self._store.get_semantic_cache,
+            cache_put=self._store.save_semantic_cache,
+        )
 
     def _compute_dhash(self, item: MediaItem, probe_ok: bool | None) -> None:
         """Extract a grayscale frame and store its dHash (best effort)."""

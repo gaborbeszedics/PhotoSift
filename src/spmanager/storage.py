@@ -43,6 +43,21 @@ CREATE TABLE IF NOT EXISTS check_results (
     PRIMARY KEY (item_id, check_name)
 );
 
+CREATE TABLE IF NOT EXISTS semantic_cache (
+    cache_key    TEXT PRIMARY KEY,
+    payload_json TEXT NOT NULL,
+    created_at   REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS item_scores (
+    item_id      TEXT PRIMARY KEY REFERENCES items(item_id) ON DELETE CASCADE,
+    total_score  REAL NOT NULL,
+    category     TEXT NOT NULL,
+    hard_rule    TEXT,
+    details_json TEXT NOT NULL DEFAULT '{}',
+    scored_at    REAL NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_items_last_seen ON items(last_seen_at);
 """
 
@@ -191,3 +206,66 @@ class ScanStore:
             "SELECT anchor_id, member_ids_json FROM duplicate_groups"
         ).fetchall()
         return [(row["anchor_id"], json.loads(row["member_ids_json"])) for row in rows]
+
+    # -- semantic analysis cache -------------------------------------------
+
+    def save_semantic_cache(self, cache_key: str, payload_json: str) -> None:
+        self._conn.execute(
+            """
+            INSERT INTO semantic_cache (cache_key, payload_json, created_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(cache_key) DO UPDATE SET
+                payload_json = excluded.payload_json,
+                created_at = excluded.created_at
+            """,
+            (cache_key, payload_json, datetime.now(UTC).timestamp()),
+        )
+        self._conn.commit()
+
+    def get_semantic_cache(self, cache_key: str) -> str | None:
+        row = self._conn.execute(
+            "SELECT payload_json FROM semantic_cache WHERE cache_key = ?", (cache_key,)
+        ).fetchone()
+        return row["payload_json"] if row else None
+
+    # -- item scores ---------------------------------------------------------
+
+    def save_item_score(
+        self,
+        item_id: str,
+        total_score: float,
+        category: str,
+        hard_rule: str | None,
+        details_json: str = "{}",
+    ) -> None:
+        self._conn.execute(
+            """
+            INSERT INTO item_scores (item_id, total_score, category, hard_rule,
+                                     details_json, scored_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(item_id) DO UPDATE SET
+                total_score = excluded.total_score,
+                category = excluded.category,
+                hard_rule = excluded.hard_rule,
+                details_json = excluded.details_json,
+                scored_at = excluded.scored_at
+            """,
+            (
+                item_id,
+                total_score,
+                category,
+                hard_rule,
+                details_json,
+                datetime.now(UTC).timestamp(),
+            ),
+        )
+        self._conn.commit()
+
+    def get_item_score(self, item_id: str) -> sqlite3.Row | None:
+        row = self._conn.execute(
+            "SELECT * FROM item_scores WHERE item_id = ?", (item_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        result: sqlite3.Row = row
+        return result

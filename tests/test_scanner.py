@@ -8,6 +8,7 @@ from datetime import timedelta
 from spmanager.checks import CheckConfig
 from spmanager.models import MediaType
 from spmanager.scanner import IncrementalScanner
+from spmanager.vision.analysis import VisionAnalyzer
 from tests.conftest import make_item
 
 
@@ -187,3 +188,111 @@ class TestProbeIntegration:
         rows = {r["check_name"]: r for r in store.get_check_results("a")}
         assert json.loads(rows["corruption"]["details_json"])["reason"] == "not_probed"
         assert store.get_all_hashes() == {}
+
+
+class FakeVisionClient:
+    """Fake VisionClient returning a canned JSON response."""
+
+    def __init__(self, response: str | Exception) -> None:
+        self._response = response
+        self.calls = 0
+
+    def chat(self, messages, *, response_format_json=True):
+        self.calls += 1
+        if isinstance(self._response, Exception):
+            raise self._response
+        return self._response
+
+
+class FrameAwareRunner(FakeProbeRunner):
+    """Returns JPEG bytes for mjpeg extraction and gray bytes for dHash."""
+
+    def __init__(self, jpeg: bytes = b"\xff\xd8\xff\xd9", gray: bytes = bytes(72)) -> None:
+        super().__init__(probe_json=probe_payload(), gray=gray)
+        self._jpeg = jpeg
+
+    def run_bytes(self, args):
+        if "mjpeg" in args:
+            return (0, self._jpeg, b"")
+        return (0, self._gray, b"")
+
+
+class TestSemanticIntegration:
+    GOOD_ANALYSIS = json.dumps(
+        {
+            "quality_score": 0.9,
+            "relevance_score": 0.95,
+            "description": "A nice photo.",
+            "tags": ["family"],
+            "issues": [],
+        }
+    )
+
+    def test_score_persisted_for_analyzed_items(self, media_source, store):
+        media_source.set_items([make_item("a")])
+        scanner = IncrementalScanner(media_source, store, probe_runner=FrameAwareRunner())
+        scanner.scan()
+        row = store.get_item_score("a")
+        assert row is not None
+        assert 0.0 <= row["total_score"] <= 1.0
+        assert row["category"] in ("keep", "review", "discard-candidate")
+
+    def test_analyzer_result_increases_score(self, media_source, store):
+        media_source.set_items([make_item("a")])
+        runner = FrameAwareRunner()
+        without = IncrementalScanner(media_source, store, probe_runner=runner)
+        without.scan()
+        base_score = store.get_item_score("a")["total_score"]
+
+        media_source.set_items([])
+        store.mark_missing(set())
+        media_source.set_items([make_item("a")])
+        client = FakeVisionClient(self.GOOD_ANALYSIS)
+        analyzer = VisionAnalyzer(client)
+        with_semantic = IncrementalScanner(
+            media_source, store, probe_runner=runner, analyzer=analyzer
+        )
+        with_semantic.scan()
+        assert client.calls == 1
+        assert store.get_item_score("a")["total_score"] > base_score
+
+    def test_endpoint_failure_falls_back_to_technical_only(self, media_source, store):
+        from spmanager.vision.client import VisionError
+
+        media_source.set_items([make_item("a")])
+        runner = FrameAwareRunner()
+        client = FakeVisionClient(VisionError("connection refused"))
+        analyzer = VisionAnalyzer(client)
+        scanner = IncrementalScanner(media_source, store, probe_runner=runner, analyzer=analyzer)
+        report = scanner.scan()
+        assert report.analyzed_item_ids == ["a"]
+        row = store.get_item_score("a")
+        assert row is not None
+        assert "semantic" not in json.loads(row["details_json"])
+
+    def test_semantic_cache_prevents_reanalysis(self, media_source, store):
+        media_source.set_items([make_item("a")])
+        runner = FrameAwareRunner()
+        client = FakeVisionClient(self.GOOD_ANALYSIS)
+        analyzer = VisionAnalyzer(client)
+        scanner = IncrementalScanner(media_source, store, probe_runner=runner, analyzer=analyzer)
+        scanner.scan()
+        assert client.calls == 1
+        assert store.get_semantic_cache("a") is not None
+
+        # Change the fingerprint to force re-analysis; cache must be reused.
+        changed = make_item(
+            "a",
+            size_bytes=4242,
+            modified_at=make_item("a").modified_at + timedelta(days=1),
+        )
+        media_source.set_items([changed])
+        scanner.scan()
+        assert client.calls == 1  # served from cache, not re-analyzed
+
+    def test_no_analyzer_means_no_semantic_contribution(self, media_source, store):
+        media_source.set_items([make_item("a")])
+        scanner = IncrementalScanner(media_source, store, probe_runner=FrameAwareRunner())
+        scanner.scan()
+        row = store.get_item_score("a")
+        assert "semantic" not in json.loads(row["details_json"])

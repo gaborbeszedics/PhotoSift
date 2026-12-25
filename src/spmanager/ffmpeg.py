@@ -129,6 +129,40 @@ def detect_black_intervals(
     return parse_blackdetect(stderr)
 
 
+def extract_jpeg_frame(
+    path: str, runner: CommandRunner, *, max_width: int = 768, ffmpeg_bin: str = "ffmpeg"
+) -> bytes | None:
+    """Extract one downscaled JPEG frame as bytes (for vision analysis).
+
+    Returns ``None`` when extraction fails. Used by the semantic layer to send
+    a single representative frame per item (video sampling strategy is Q06).
+    """
+    try:
+        rc, data, _ = runner.run_bytes(
+            [
+                ffmpeg_bin,
+                "-i",
+                path,
+                "-vf",
+                f"scale='min({max_width},iw)':-2",
+                "-frames:v",
+                "1",
+                "-q:v",
+                "4",
+                "-f",
+                "image2",
+                "-c:v",
+                "mjpeg",
+                "pipe:1",
+            ]
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if rc != 0 or not data:
+        return None
+    return data
+
+
 def extract_gray_bytes(
     path: str, runner: CommandRunner, *, width: int = 9, height: int = 8, ffmpeg_bin: str = "ffmpeg"
 ) -> bytes | None:

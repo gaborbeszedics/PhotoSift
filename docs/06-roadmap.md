@@ -32,13 +32,23 @@ Phased delivery plan. Each phase ends with verifiable artifacts; open questions
 - **Exit criteria:** headless scan of a real library produces scored items in SQLite;
   re-scan is incremental; unit tests for each check.
 
-## Phase 2 — AI semantic layer
+## Phase 2 — AI semantic layer ✅
 
-- OpenAI-compatible vision client with frame/thumbnail extraction (Q04, Q05, Q06).
-- Structured JSON responses, caching, retry/concurrency controls.
-- Scoring engine v1: weighted aggregation + hard rules + categories (Q07).
-- **Exit criteria:** end-to-end run with a local vision server; technical-only fallback mode
-  works when the endpoint is down.
+- [x] OpenAI-compatible vision client (`spmanager.vision`): stdlib-only HTTP transport,
+      bounded retries with linear backoff, injectable transport for tests (Q04, Q05).
+- [x] Frame extraction for analysis: single downscaled JPEG frame per item via FFmpeg
+      (`extract_jpeg_frame`); video multi-frame sampling deferred to calibration (Q06).
+- [x] Structured JSON responses: strict prompt contract, deterministic parsing with
+      clamping, tag normalization, and issue allow-list validation.
+- [x] Caching: per-item semantic cache in SQLite (`semantic_cache` table) so unchanged
+      items are never re-analyzed; corrupt cache entries trigger transparent re-analysis.
+- [x] Scoring engine v1 (`spmanager.scoring`): weighted aggregation with renormalization,
+      hard rules (undecodable file, black frame, too-short video, accidental shot), and
+      keep/review/discard-candidate categories; scores persisted in `item_scores`.
+- [x] Technical-only fallback: when the endpoint is down or returns garbage, analysis
+      degrades gracefully to technical checks only (tested).
+- **Exit criteria:** end-to-end run with a local vision server (on-device validation);
+  technical-only fallback mode works when the endpoint is down. ✅ (fallback covered by tests)
 
 ## Phase 3 — Web UI
 

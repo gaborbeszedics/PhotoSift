@@ -137,3 +137,53 @@ class TestDhashStorage:
         store.replace_duplicate_groups([("a", ["a", "b"])])
         store.replace_duplicate_groups([])
         assert store.get_duplicate_groups() == []
+
+
+class TestSemanticCache:
+    def test_roundtrip(self, store):
+        store.save_semantic_cache("key1", '{"quality_score": 0.8}')
+        assert store.get_semantic_cache("key1") == '{"quality_score": 0.8}'
+
+    def test_missing_key_returns_none(self, store):
+        assert store.get_semantic_cache("nope") is None
+
+    def test_upsert_overwrites(self, store):
+        store.save_semantic_cache("k", "first")
+        store.save_semantic_cache("k", "second")
+        assert store.get_semantic_cache("k") == "second"
+
+
+class TestItemScores:
+    def _add_item(self, store, item_id):
+        from tests.conftest import make_item
+
+        item = make_item(item_id)
+        store.upsert_item(
+            item.item_id, item.path, item.media_type, item.size_bytes, item.modified_at
+        )
+
+    def test_roundtrip(self, store):
+        self._add_item(store, "a")
+        store.save_item_score("a", 0.72, "keep", None, '{"resolution": 0.15}')
+        row = store.get_item_score("a")
+        assert row is not None
+        assert row["total_score"] == 0.72
+        assert row["category"] == "keep"
+        assert row["hard_rule"] is None
+
+    def test_missing_returns_none(self, store):
+        assert store.get_item_score("nope") is None
+
+    def test_upsert_overwrites(self, store):
+        self._add_item(store, "a")
+        store.save_item_score("a", 0.3, "review", None)
+        store.save_item_score("a", 0.9, "keep", None)
+        row = store.get_item_score("a")
+        assert row["total_score"] == 0.9
+        assert row["category"] == "keep"
+
+    def test_deleting_item_cascades_score(self, store):
+        self._add_item(store, "a")
+        store.save_item_score("a", 0.5, "review", None)
+        store.mark_missing(set())
+        assert store.get_item_score("a") is None
