@@ -19,9 +19,15 @@ Phased delivery plan. Each phase ends with verifiable artifacts; open questions
       (ADR-0008): new / changed / unchanged / removed item accounting.
 - [x] Technical check core: video duration, resolution, black frame, blur — pure logic with
       pluggable measurement inputs (FFmpeg signalstats layer comes next).
-- [ ] DSM official API client implementation (Q08) against recorded fixtures.
-- [ ] FFmpeg integration for luma/blur measurements; exposure and corruption checks.
-- [ ] pHash duplicate detection (Q16).
+- [x] DSM official API client (`spmanager.dsm`): auth session, entry.cgi calls, injectable
+      transport; Synology Photos source with fixture-tested response mapping (Q08).
+- [x] FFmpeg integration layer (`spmanager.ffmpeg`): ffprobe parsing, blackdetect intervals,
+      grayscale frame extraction — pure parsers + injectable runner; exposure and corruption
+      checks added to the check suite.
+- [x] Duplicate detection (`spmanager.duplicates`): pure-Python 64-bit dHash over FFmpeg-extracted
+      9x8 grayscale frames, Hamming distance, single-linkage clustering (Q16).
+- [ ] Wire measurements into the scanner: probe → checks pipeline per item; black-interval and
+      duplicate-group aggregation into the scoring engine.
 - **Exit criteria:** headless scan of a real library produces scored items in SQLite;
   re-scan is incremental; unit tests for each check.
 

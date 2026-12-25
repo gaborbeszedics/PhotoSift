@@ -1,0 +1,162 @@
+"""FFmpeg integration layer.
+
+All parsing logic lives in pure functions so it is fully unit-testable with
+recorded output; the subprocess call itself is a thin, injectable glue layer
+(ADR-0009: FFmpeg is an external dependency, not a Python package).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from dataclasses import dataclass
+from typing import Protocol
+
+
+class CommandRunner(Protocol):
+    """Runs commands; text mode for logs/JSON, binary mode for raw media."""
+
+    def run(self, args: list[str]) -> tuple[int, str, str]: ...
+
+    def run_bytes(self, args: list[str]) -> tuple[int, bytes, bytes]: ...
+
+
+class SubprocessRunner:
+    """Default runner using subprocess."""
+
+    def run(self, args: list[str]) -> tuple[int, str, str]:
+        completed = subprocess.run(  # noqa: S603 - args are built internally
+            args, capture_output=True, text=True, timeout=300, check=False
+        )
+        return completed.returncode, completed.stdout, completed.stderr
+
+    def run_bytes(self, args: list[str]) -> tuple[int, bytes, bytes]:
+        completed = subprocess.run(  # noqa: S603 - args are built internally
+            args, capture_output=True, timeout=300, check=False
+        )
+        return completed.returncode, completed.stdout, completed.stderr
+
+
+@dataclass(frozen=True)
+class MediaProbe:
+    """Result of probing one media file with ffprobe."""
+
+    ok: bool
+    duration_seconds: float | None = None
+    width: int | None = None
+    height: int | None = None
+
+
+def parse_probe_output(returncode: int, stdout: str) -> MediaProbe:
+    """Parse ``ffprobe -of json`` output. Unparseable/failed probes are corrupt."""
+    if returncode != 0:
+        return MediaProbe(ok=False)
+    try:
+        payload = json.loads(stdout)
+    except json.JSONDecodeError:
+        return MediaProbe(ok=False)
+    streams = payload.get("streams") or []
+    format_info = payload.get("format") or {}
+    video = next((s for s in streams if s.get("codec_type") == "video"), None)
+    duration: float | None = None
+    for candidate in (format_info.get("duration"), *(s.get("duration") for s in streams)):
+        try:
+            duration = float(candidate)  # type: ignore[arg-type]
+            break
+        except (TypeError, ValueError):
+            continue
+    return MediaProbe(
+        ok=True,
+        duration_seconds=duration,
+        width=video.get("width") if video else None,
+        height=video.get("height") if video else None,
+    )
+
+
+def probe_media(path: str, runner: CommandRunner, ffprobe_bin: str = "ffprobe") -> MediaProbe:
+    """Probe one file; never raises — failures map to ``MediaProbe(ok=False)``."""
+    try:
+        rc, stdout, _ = runner.run(
+            [
+                ffprobe_bin,
+                "-v",
+                "error",
+                "-print_format",
+                "json",
+                "-show_format",
+                "-show_streams",
+                path,
+            ]
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return MediaProbe(ok=False)
+    return parse_probe_output(rc, stdout)
+
+
+# blackdetect log lines look like:
+# [blackdetect @ 0x...] black_start:1.234 black_end:5.678 black_duration:3.444
+_BLACKDETECT_RE = re.compile(r"black_start:(?P<start>[\d.]+)\s+black_end:(?P<end>[\d.]+)")
+
+
+def parse_blackdetect(stderr: str) -> list[tuple[float, float]]:
+    """Extract (start, end) black intervals from an ffmpeg blackdetect log."""
+    return [
+        (float(m.group("start")), float(m.group("end"))) for m in _BLACKDETECT_RE.finditer(stderr)
+    ]
+
+
+def detect_black_intervals(
+    path: str, runner: CommandRunner, ffmpeg_bin: str = "ffmpeg"
+) -> list[tuple[float, float]]:
+    """Run ffmpeg blackdetect on a video; returns black intervals (seconds)."""
+    try:
+        _, _, stderr = runner.run(
+            [
+                ffmpeg_bin,
+                "-i",
+                path,
+                "-vf",
+                "blackdetect=d=0.1:pix_th=0.10",
+                "-an",
+                "-f",
+                "null",
+                "-",
+            ]
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return parse_blackdetect(stderr)
+
+
+def extract_gray_bytes(
+    path: str, runner: CommandRunner, *, width: int = 9, height: int = 8, ffmpeg_bin: str = "ffmpeg"
+) -> bytes | None:
+    """Extract one downscaled grayscale frame as raw bytes (for dHash).
+
+    Returns ``None`` when extraction fails. The 9x8 geometry yields 72 bytes,
+    enough for a 64-bit difference hash (see :mod:`spmanager.duplicates`).
+    """
+    try:
+        rc, data, _ = runner.run_bytes(
+            [
+                ffmpeg_bin,
+                "-i",
+                path,
+                "-vf",
+                f"scale={width}:{height},format=gray",
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+                "-",
+            ]
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if rc != 0:
+        return None
+    expected = width * height
+    if len(data) < expected:
+        return None
+    return data[:expected]

@@ -137,6 +137,46 @@ def check_blur(laplacian_variance: float | None) -> CheckResult:
     )
 
 
+def check_exposure(y_min: float | None, y_max: float | None) -> CheckResult:
+    """Detect severely under/over-exposed media from luma range (0-255).
+
+    A usable image normally spans a wide luma range. Media whose maximum is
+    very low is underexposed; media whose minimum is very high is blown out.
+    ``None`` inputs pass neutrally.
+    """
+    if y_min is None or y_max is None:
+        return CheckResult("exposure", passed=True, score=0.5, details={"reason": "not_measured"})
+    span = y_max - y_min
+    if y_max < 64.0:
+        return CheckResult(
+            "exposure",
+            passed=False,
+            score=0.0,
+            details={"y_min": y_min, "y_max": y_max, "reason": "underexposed"},
+        )
+    if y_min > 220.0:
+        return CheckResult(
+            "exposure",
+            passed=False,
+            score=0.0,
+            details={"y_min": y_min, "y_max": y_max, "reason": "overexposed"},
+        )
+    # Score ramps with the used luma span; plateau at 192 levels.
+    score = min(1.0, span / 192.0)
+    return CheckResult(
+        "exposure", passed=True, score=score, details={"y_min": y_min, "y_max": y_max}
+    )
+
+
+def check_corruption(probe_ok: bool | None) -> CheckResult:
+    """Flag files that FFmpeg/ffprobe cannot decode at all."""
+    if probe_ok is None:
+        return CheckResult("corruption", passed=True, score=0.5, details={"reason": "not_probed"})
+    if not probe_ok:
+        return CheckResult("corruption", passed=False, score=0.0, details={"reason": "undecodable"})
+    return CheckResult("corruption", passed=True, score=1.0)
+
+
 def run_technical_checks(
     media_type: MediaType,
     *,
@@ -146,12 +186,16 @@ def run_technical_checks(
     luma_mean: float | None = None,
     luma_std: float | None = None,
     laplacian_variance: float | None = None,
+    y_min: float | None = None,
+    y_max: float | None = None,
+    probe_ok: bool | None = None,
     config: CheckConfig = CheckConfig(),
 ) -> list[CheckResult]:
     """Run all applicable technical checks for one item."""
-    results = [check_resolution(width, height, config)]
+    results = [check_resolution(width, height, config), check_corruption(probe_ok)]
     if media_type is MediaType.VIDEO:
         results.append(check_video_duration(duration_seconds, config))
     results.append(check_black_frame(luma_mean, luma_std))
     results.append(check_blur(laplacian_variance))
+    results.append(check_exposure(y_min, y_max))
     return results

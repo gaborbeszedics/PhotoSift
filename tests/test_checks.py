@@ -8,6 +8,8 @@ from spmanager.checks import (
     CheckConfig,
     check_black_frame,
     check_blur,
+    check_corruption,
+    check_exposure,
     check_resolution,
     check_video_duration,
     run_technical_checks,
@@ -110,11 +112,51 @@ class TestBlur:
         assert scores == sorted(scores)
 
 
+class TestExposure:
+    def test_none_passes_neutrally(self):
+        r = check_exposure(None, None)
+        assert r.passed is True and r.score == 0.5
+
+    def test_underexposed_fails(self):
+        r = check_exposure(y_min=0.0, y_max=40.0)
+        assert r.passed is False
+        assert r.details["reason"] == "underexposed"
+
+    def test_overexposed_fails(self):
+        r = check_exposure(y_min=235.0, y_max=255.0)
+        assert r.passed is False
+        assert r.details["reason"] == "overexposed"
+
+    def test_normal_passes_with_span_score(self):
+        r = check_exposure(y_min=10.0, y_max=240.0)
+        assert r.passed is True
+        assert r.score == pytest.approx(1.0)
+
+    def test_narrow_span_scores_lower(self):
+        wide = check_exposure(10.0, 240.0)
+        narrow = check_exposure(100.0, 150.0)
+        assert narrow.score < wide.score
+
+
+class TestCorruption:
+    def test_none_passes_neutrally(self):
+        r = check_corruption(None)
+        assert r.passed is True and r.score == 0.5
+
+    def test_undecodable_fails(self):
+        r = check_corruption(False)
+        assert r.passed is False and r.score == 0.0
+
+    def test_decodable_passes(self):
+        r = check_corruption(True)
+        assert r.passed is True and r.score == 1.0
+
+
 class TestRunTechnicalChecks:
     def test_photo_skips_duration_check(self):
         names = {r.check_name for r in run_technical_checks(MediaType.PHOTO)}
         assert "video_duration" not in names
-        assert {"resolution", "black_frame", "blur"} <= names
+        assert {"resolution", "black_frame", "blur", "exposure", "corruption"} <= names
 
     def test_video_includes_duration_check(self):
         results = run_technical_checks(MediaType.VIDEO, duration_seconds=2.0)
