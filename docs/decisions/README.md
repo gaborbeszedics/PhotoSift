@@ -10,3 +10,5 @@ Michael Nygard's ADR pattern.
 | [0003](ADR-0003-tech-stack.md) | Python backend + React/Vite/TS/MUI web UI | Accepted |
 | [0004](ADR-0004-documentation-language.md) | Documentation language: English | Accepted |
 | [0005](ADR-0005-repository-and-license.md) | Repository name and MIT license | Accepted |
+| [0006](ADR-0006-testing-policy.md) | Testing policy: tests ship with every implementation step | Accepted |
+| [0005](ADR-0005-repository-and-license.md) | Repository name and MIT license | Accepted |

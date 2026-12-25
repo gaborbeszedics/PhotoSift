@@ -34,4 +34,5 @@ All questions that must be resolved before or during implementation. Status: `op
 | D02 | AI inference location: external LAN vision server (OpenAI-compatible) | [ADR-0002](decisions/ADR-0002-ai-inference-location.md) |
 | D03 | Tech stack: Python backend + React/Vite/TS/MUI web UI | [ADR-0003](decisions/ADR-0003-tech-stack.md) |
 | D04 | Documentation language: English | [ADR-0004](decisions/ADR-0004-documentation-language.md) |
+| D05 | Testing policy: tests mandatory with every implementation step; Playwright for web UI E2E | [ADR-0006](decisions/ADR-0006-testing-policy.md) |
 | D05 | Repository name & license: SynologyPhotosManager, MIT | [ADR-0005](decisions/ADR-0005-repository-and-license.md) |

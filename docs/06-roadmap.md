@@ -58,5 +58,8 @@ Phased delivery plan. Each phase ends with verifiable artifacts; open questions
 
 - Every phase updates [05-open-questions.md](05-open-questions.md) and adds ADRs for decisions.
 - No destructive operations anywhere in the codebase — enforced by design and review.
-- Public repository hygiene: no environment-specific values, secrets, or personal identifiers
+- Public repository hygiene: no environment-specific values, secrets, or personal identifiers.
+- **Tests are mandatory with every implementation step** — no code lands without its test suite;
+  comprehensive coverage is a phase exit criterion (unit + integration for backend, Playwright
+  E2E for the web UI in Phase 3). See [ADR-0006](decisions/ADR-0006-testing-policy.md).
   in commits, docs, or issues.
