@@ -81,6 +81,15 @@ AI-driven quality-scoring/cleanup add-on for Synology Photos. Closest related pr
   **local, LAN-only** inference server. No cloud services are required.
 - The package never modifies, moves, or deletes your media files.
 
+## Support
+
+SynologyPhotosManager is developed in free time and distributed under the MIT license.
+If the project saves you storage-cleanup time, you can support its development through
+[GitHub Sponsors](https://github.com/sponsors/gaborbeszedics) — every contribution helps
+with hosting, testing hardware, and further development.
+
+[![Sponsor](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/gaborbeszedics)
+
 ## License
 
 [MIT](LICENSE)

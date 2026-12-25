@@ -39,4 +39,5 @@ All questions that must be resolved before or during implementation. Status: `op
 | D07 | Incremental detection: polling only in v1; events as future option | [ADR-0008](decisions/ADR-0008-incremental-polling.md) |
 | D08 | Python 3.11 baseline; wheel-only native dependencies | [ADR-0009](decisions/ADR-0009-python-baseline.md) |
 | D09 | UI auth: local first, DSM SSO later; i18n: EN + HU at launch | [ADR-0010](decisions/ADR-0010-ui-auth-and-i18n.md) |
+| D10 | Community funding via GitHub Sponsors only | [ADR-0011](decisions/ADR-0011-community-funding.md) |
 | D05 | Repository name & license: SynologyPhotosManager, MIT | [ADR-0005](decisions/ADR-0005-repository-and-license.md) |
