@@ -1,0 +1,97 @@
+/**
+ * Full user journey E2E (ADR-0006): configure → scan → review → export.
+ *
+ * Runs against the demo backend seeded by tests/e2e/serve_demo.py and the
+ * production build served via `vite preview` (see playwright.config.ts).
+ * Tests in this file run serially; the first one performs first-run setup,
+ * later ones sign in with the same credentials.
+ */
+
+import { expect, test, type Page } from "@playwright/test";
+
+const ADMIN_USER = "e2e-admin";
+const ADMIN_PASS = "e2e-password-123";
+
+/** Sign in (or perform first-run setup) and wait for the dashboard. */
+async function signIn(page: Page): Promise<void> {
+  await page.goto("/");
+  const submit = page.getByRole("button", { name: /Create admin account|Sign in/ });
+  await expect(submit).toBeVisible({ timeout: 10_000 });
+  await page.getByLabel("Username").fill(ADMIN_USER);
+  await page.getByLabel("Password").fill(ADMIN_PASS);
+  await submit.click();
+  await expect(page.getByRole("tab", { name: "Dashboard" })).toBeVisible({
+    timeout: 10_000,
+  });
+}
+
+test("first-run setup lands on the dashboard with seeded stats", async ({ page }) => {
+  await signIn(page);
+  await expect(page.getByText("Total items")).toBeVisible();
+  const totalCard = page.getByText("Total items").locator("xpath=..");
+  await expect(totalCard).toContainText("6");
+  const keepCard = page.getByText("Keep", { exact: true }).locator("xpath=..");
+  await expect(keepCard).toContainText("2");
+});
+
+test("language switcher toggles between English and Hungarian", async ({ page }) => {
+  await signIn(page);
+  const toggle = page.getByLabel("toggle language");
+  await toggle.click();
+  await expect(page.getByRole("tab", { name: "Áttekintés" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Kijelentkezés" })).toBeVisible();
+  await toggle.click();
+  await expect(page.getByRole("tab", { name: "Dashboard" })).toBeVisible();
+});
+
+test("scan runs to completion", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("button", { name: "Start scan" }).click();
+  await expect(page.getByText("Last scan finished")).toBeVisible({ timeout: 15_000 });
+});
+
+test("browse search opens the item detail with score and semantics", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("tab", { name: "Browse" }).click();
+  await page.getByLabel("Search path…").fill("sunset");
+  const row = page.getByText("/photos/demo/sunset-beach.jpg");
+  await expect(row).toBeVisible({ timeout: 10_000 });
+  await row.click();
+  await expect(page.getByRole("heading", { name: "/photos/demo/sunset-beach.jpg" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "0.92" })).toBeVisible();
+  await expect(page.getByText("Semantic analysis")).toBeVisible();
+  await expect(page.getByText("A sunset over the beach with warm colors.")).toBeVisible();
+});
+
+test("review workflow marks an item as reviewed", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("tab", { name: "Browse" }).click();
+  await page.getByLabel("Search path…").fill("sunset");
+  await page.getByText("/photos/demo/sunset-beach.jpg").click();
+  await page.getByRole("button", { name: "Mark reviewed" }).click();
+  // Back in the browser, the reviewed filter must now include the item.
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByLabel("Review").click();
+  await page.getByRole("option", { name: "reviewed" }).click();
+  await expect(page.getByText("/photos/demo/sunset-beach.jpg")).toBeVisible({
+    timeout: 10_000,
+  });
+});
+
+test("settings save shows a confirmation", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("tab", { name: "Settings" }).click();
+  await page.getByLabel("Keep threshold").fill("0.7");
+  // The Scoring card is the second form; its Save button comes last.
+  await page.getByRole("button", { name: "Save" }).last().click();
+  await expect(page.getByText("Settings saved.")).toBeVisible({ timeout: 10_000 });
+});
+
+test("export downloads a CSV file", async ({ page }) => {
+  await signIn(page);
+  const [download] = await Promise.all([
+    page.waitForEvent("download", { timeout: 15_000 }),
+    page.getByRole("button", { name: "Export CSV" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe("spmanager-export.csv");
+});

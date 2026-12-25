@@ -1,6 +1,6 @@
 /**
- * Minimal i18n foundation (ADR-0010): message-catalog based, EN at launch,
- * HU added in Phase 3c. Components translate via `useI18n().t("key")`.
+ * Minimal i18n foundation (ADR-0010): message-catalog based with EN and HU
+ * catalogs at launch. Components translate via `useI18n().t("key")`.
  */
 
 import {
@@ -85,9 +85,80 @@ export const en = {
   setupDone: "Account created — you are signed in.",
 } as const;
 
+export const hu: Readonly<Record<keyof typeof en, string>> = {
+  appTitle: "Synology Photos Manager",
+  navDashboard: "Áttekintés",
+  navBrowser: "Böngészés",
+  navSettings: "Beállítások",
+  logout: "Kijelentkezés",
+
+  // Dashboard
+  totalItems: "Összes elem",
+  byCategory: "Kategóriák szerint",
+  keep: "Megtartandó",
+  review: "Átnézendő",
+  discardCandidate: "Eltávolítási jelöltek",
+  unscored: "Pontozatlan",
+  scan: "Vizsgálat",
+  startScan: "Vizsgálat indítása",
+  scanIdle: "Tétlen",
+  scanRunning: "Folyamat…",
+  scanDone: "Az utolsó vizsgálat befejeződött",
+  scanError: "A vizsgálat sikertelen",
+  lastReport: "Legutóbbi jelentés",
+  exportCsv: "CSV export",
+
+  // Browser
+  search: "Keresés útvonalra…",
+  allCategories: "Összes kategória",
+  allReviewStates: "Összes áttekintési állapot",
+  columnPath: "Útvonal",
+  columnType: "Típus",
+  columnSize: "Méret",
+  columnScore: "Pontszám",
+  columnCategory: "Kategória",
+  columnReview: "Áttekintés",
+  previous: "Előző",
+  next: "Következő",
+  noItems: "Nincs a szűrőknek megfelelő elem.",
+
+  // Detail
+  back: "Vissza",
+  scoreBreakdown: "Pontszám bontása",
+  technicalChecks: "Technikai ellenőrzések",
+  semanticAnalysis: "Szemantikai elemzés",
+  duplicates: "Duplikáscsoport",
+  markReviewed: "Áttekintettnek jelölés",
+  markIgnored: "Kihagyás jelölése",
+  resetReview: "Áttekintés visszaállítása",
+  hardRule: "Kötött szabály",
+  passed: "Sikeres",
+  failed: "Sikertelen",
+
+  // Settings
+  visionEndpoint: "Vision végpont",
+  baseUrl: "Alap URL",
+  apiKey: "API kulcs (opcionális)",
+  model: "Modell neve",
+  scoring: "Pontozás",
+  keepThreshold: "Megtartási küszöb",
+  reviewThreshold: "Átnézési küszöb",
+  semanticWeight: "Szemantikai súly",
+  save: "Mentés",
+  saved: "A beállítások mentése kész.",
+
+  // Auth
+  signIn: "Bejelentkezés",
+  setUp: "Adminisztrátor fiók létrehozása",
+  username: "Felhasználónév",
+  password: "Jelszó",
+  invalidCredentials: "Érvénytelen felhasználónév vagy jelszó.",
+  setupDone: "A fiók létrejött — bejelentkeztünk.",
+};
+
 export type MessageKey = keyof typeof en;
 
-const catalogs: Record<string, Readonly<Record<MessageKey, string>>> = { en };
+const catalogs: Record<string, Readonly<Record<MessageKey, string>>> = { en, hu };
 
 interface I18nValue {
   locale: string;

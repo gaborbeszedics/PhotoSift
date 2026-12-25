@@ -3,11 +3,14 @@ import {
   Box,
   Button,
   Container,
+  IconButton,
   Tab,
   Tabs,
   Toolbar,
+  Tooltip,
   Typography,
 } from "@mui/material";
+import TranslateIcon from "@mui/icons-material/Translate";
 import type { ReactNode } from "react";
 
 import { useI18n } from "../i18n";
@@ -27,7 +30,7 @@ export default function Layout({
   onLogout,
   children,
 }: LayoutProps) {
-  const { t } = useI18n();
+  const { t, locale, setLocale } = useI18n();
   const tabIndex =
     activeView === "settings" ? 2 : activeView === "browser" || activeView === "item" ? 1 : 0;
 
@@ -38,6 +41,15 @@ export default function Layout({
           <Typography variant="h6" sx={{ flexGrow: 1 }}>
             {t("appTitle")}
           </Typography>
+          <Tooltip title={locale === "hu" ? "English" : "Magyar"}>
+            <IconButton
+              color="inherit"
+              aria-label="toggle language"
+              onClick={() => setLocale(locale === "hu" ? "en" : "hu")}
+            >
+              <TranslateIcon />
+            </IconButton>
+          </Tooltip>
           <Button color="inherit" onClick={onLogout}>
             {t("logout")}
           </Button>

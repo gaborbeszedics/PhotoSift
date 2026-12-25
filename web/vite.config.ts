@@ -12,6 +12,12 @@ export default defineConfig({
       "/api": { target: API_TARGET, changeOrigin: true },
     },
   },
+  preview: {
+    // `vite preview` (used by Playwright E2E) needs the same API proxy.
+    proxy: {
+      "/api": { target: API_TARGET, changeOrigin: true },
+    },
+  },
   build: {
     outDir: "dist",
     sourcemap: true,

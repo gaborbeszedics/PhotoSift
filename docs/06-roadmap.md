@@ -66,16 +66,25 @@ Delivered in three committed sub-steps: **3a backend API → 3b frontend → 3c 
 - [x] Storage additions: review status (with migration), list/count/detail/stats queries.
 - **Exit criteria:** endpoint suite green over real sockets; 270 tests, 94% coverage.
 
-### 3b — Frontend
+### 3b — Frontend ✅
 
-- React/Vite/TS/MUI SPA: dashboard, item browser, detail view with score explanation, review
-  workflow, settings (Q10, Q11, Q14, Q19).
+- [x] React/Vite/TS/MUI SPA: dashboard, item browser, detail view with score explanation, review
+      workflow, settings (Q10, Q11, Q14, Q19).
+- [x] Typed API client with unit tests (Vitest); i18n scaffolding with EN catalog.
+- [x] Vite dev proxy to the local API; production build typechecked and verified in a browser.
+- **Exit criteria:** 17 frontend tests green; full-stack smoke test (setup → dashboard → browse →
+      detail → review → settings) passed against the real backend.
 
-### 3c — i18n, auth UI, E2E
+### 3c — i18n, auth UI, E2E ✅
 
-- EN + HU message catalogs at launch; login/setup screens; Playwright E2E (ADR-0006).
+- [x] EN + HU message catalogs at launch with a language switcher (ADR-0010); catalog-parity tests.
+- [x] Login/setup screens (local auth v1) verified end-to-end.
+- [x] Playwright E2E suite (ADR-0006): 7 tests covering the full journey — first-run setup,
+      language toggle, scan, browse + detail, review workflow, settings save, CSV export —
+      run against a seeded demo backend (`tests/e2e/serve_demo.py`) and the production build.
+- [x] CI: dedicated `web` job runs typecheck, unit tests, build, and the E2E suite on every push.
 
-- **Exit criteria:** full user journey usable in a browser: configure → scan → review → export.
+- **Exit criteria:** full user journey usable in a browser: configure → scan → review → export. ✅
 
 ## Phase 4 — SPK packaging
 

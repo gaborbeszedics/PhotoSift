@@ -141,10 +141,24 @@ export class ApiClient {
     return this.request("PUT", "/api/settings", { [section]: value });
   }
 
-  exportUrl(category?: string): string {
+  /**
+   * Download the CSV export as a Blob. The backend authenticates via the
+   * ``Authorization`` header only, so a plain link would always get 401 —
+   * fetch with credentials and let the caller trigger the browser download.
+   */
+  async exportCsv(category?: string): Promise<Blob> {
     const params = new URLSearchParams();
     if (category) params.set("category", category);
     const qs = params.toString();
-    return `${this.baseUrl}/api/export${qs ? `?${qs}` : ""}`;
+    const headers: Record<string, string> = {};
+    if (this.token) headers["Authorization"] = `Bearer ${this.token}`;
+    const response = await fetch(`${this.baseUrl}/api/export${qs ? `?${qs}` : ""}`, {
+      method: "GET",
+      headers,
+    });
+    if (!response.ok) {
+      throw new ApiError(response.status, `export failed (${response.status})`);
+    }
+    return response.blob();
   }
 }

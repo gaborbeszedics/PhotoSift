@@ -31,3 +31,9 @@ Thumbs.db
 *.tar.*
 # TypeScript incremental build info
 *.tsbuildinfo
+
+# Playwright
+web/test-results/
+web/playwright-report/
+blob-report/
+playwright/.cache/

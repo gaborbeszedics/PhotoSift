@@ -84,12 +84,28 @@ describe("ApiClient", () => {
     expect(JSON.parse(init.body as string)).toEqual({ vision: { model: "m1" } });
   });
 
-  it("builds the export URL with optional category", () => {
+  it("exports CSV as a blob with the auth header and category filter", async () => {
+    const blob = new Blob(["a,b\n1,2\n"], { type: "text/csv" });
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => ({
+      ok: true,
+      status: 200,
+      blob: async () => blob,
+      text: async () => "",
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new ApiClient("", "tok123");
+    const result = await client.exportCsv("discard-candidate");
+    expect(result).toBe(blob);
+    const url = fetchMock.mock.calls[0][0] as string;
+    expect(url).toContain("/api/export?category=discard-candidate");
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect((init.headers as Record<string, string>)["Authorization"]).toBe("Bearer tok123");
+  });
+
+  it("exportCsv throws ApiError on failure", async () => {
+    mockFetch({ body: {}, status: 401 });
     const client = new ApiClient();
-    expect(client.exportUrl()).toBe("/api/export");
-    expect(client.exportUrl("discard-candidate")).toBe(
-      "/api/export?category=discard-candidate"
-    );
+    await expect(client.exportCsv()).rejects.toThrow(/401/);
   });
 
   it("login returns the token payload", async () => {

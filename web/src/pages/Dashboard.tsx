@@ -56,6 +56,20 @@ export default function Dashboard({ client }: DashboardProps) {
     }
   };
 
+  const exportCsv = async () => {
+    try {
+      const blob = await client.exportCsv("discard-candidate");
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "spmanager-export.csv";
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
   if (!stats) {
     return error ? <Alert severity="error">{error}</Alert> : <Typography>…</Typography>;
   }
@@ -130,10 +144,9 @@ export default function Dashboard({ client }: DashboardProps) {
             {t("startScan")}
           </Button>
           <Button
-            component="a"
-            href={client.exportUrl("discard-candidate")}
             startIcon={<DownloadIcon />}
             variant="outlined"
+            onClick={exportCsv}
           >
             {t("exportCsv")}
           </Button>
