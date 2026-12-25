@@ -6,6 +6,7 @@ new, changed, and removed items without re-analyzing everything.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,8 +23,14 @@ CREATE TABLE IF NOT EXISTS items (
     width       INTEGER,
     height      INTEGER,
     duration_seconds REAL,
+    dhash       INTEGER,
     first_seen_at   REAL NOT NULL,
     last_seen_at    REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS duplicate_groups (
+    anchor_id   TEXT PRIMARY KEY,
+    member_ids_json TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS check_results (
@@ -157,3 +164,30 @@ class ScanStore:
         return self._conn.execute(
             "SELECT * FROM check_results WHERE item_id = ?", (item_id,)
         ).fetchall()
+
+    # -- duplicate detection ----------------------------------------------
+
+    def save_dhash(self, item_id: str, dhash: int) -> None:
+        self._conn.execute("UPDATE items SET dhash = ? WHERE item_id = ?", (dhash, item_id))
+        self._conn.commit()
+
+    def get_all_hashes(self) -> dict[str, int]:
+        rows = self._conn.execute(
+            "SELECT item_id, dhash FROM items WHERE dhash IS NOT NULL"
+        ).fetchall()
+        return {row["item_id"]: row["dhash"] for row in rows}
+
+    def replace_duplicate_groups(self, groups: list[tuple[str, list[str]]]) -> None:
+        """Replace the stored duplicate-group snapshot (full refresh per scan)."""
+        self._conn.execute("DELETE FROM duplicate_groups")
+        self._conn.executemany(
+            "INSERT INTO duplicate_groups (anchor_id, member_ids_json) VALUES (?, ?)",
+            [(anchor, json.dumps(members)) for anchor, members in groups],
+        )
+        self._conn.commit()
+
+    def get_duplicate_groups(self) -> list[tuple[str, list[str]]]:
+        rows = self._conn.execute(
+            "SELECT anchor_id, member_ids_json FROM duplicate_groups"
+        ).fetchall()
+        return [(row["anchor_id"], json.loads(row["member_ids_json"])) for row in rows]

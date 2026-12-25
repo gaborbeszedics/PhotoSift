@@ -106,3 +106,34 @@ def test_video_item_stores_duration(store):
         "SELECT duration_seconds FROM items WHERE item_id = ?", ("v1",)
     ).fetchone()
     assert row["duration_seconds"] == 12.5
+
+
+class TestDhashStorage:
+    def _add_item(self, store, item_id):
+        from tests.conftest import make_item
+
+        item = make_item(item_id)
+        store.upsert_item(
+            item.item_id, item.path, item.media_type, item.size_bytes, item.modified_at
+        )
+
+    def test_save_and_get_hashes(self, store):
+        self._add_item(store, "a")
+        self._add_item(store, "b")
+        store.save_dhash("a", 12345)
+        hashes = store.get_all_hashes()
+        assert hashes == {"a": 12345}
+
+    def test_items_without_hash_excluded(self, store):
+        self._add_item(store, "a")
+        assert store.get_all_hashes() == {}
+
+    def test_replace_duplicate_groups_roundtrip(self, store):
+        groups = [("a", ["a", "b"]), ("c", ["c", "d", "e"])]
+        store.replace_duplicate_groups(groups)
+        assert store.get_duplicate_groups() == groups
+
+    def test_replace_clears_previous_groups(self, store):
+        store.replace_duplicate_groups([("a", ["a", "b"])])
+        store.replace_duplicate_groups([])
+        assert store.get_duplicate_groups() == []

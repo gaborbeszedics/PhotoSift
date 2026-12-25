@@ -14,6 +14,8 @@ import logging
 from dataclasses import dataclass, field
 
 from .checks import CheckConfig, run_technical_checks
+from .duplicates import cluster_duplicates, dhash_from_gray
+from .ffmpeg import CommandRunner, probe_media
 from .models import MediaItem
 from .source import MediaSource
 from .storage import ScanStore
@@ -30,18 +32,37 @@ class ScanReport:
     changed_items: int = 0
     unchanged_items: int = 0
     removed_items: int = 0
+    duplicate_groups: int = 0
     analyzed_item_ids: list[str] = field(default_factory=list)
 
 
 class IncrementalScanner:
-    """Coordinates source enumeration, change detection, and analysis."""
+    """Coordinates source enumeration, change detection, and analysis.
+
+    When a ``probe_runner`` is supplied, each analyzed item is additionally
+    probed with FFmpeg/ffprobe for measured metadata and a dHash is computed
+    for duplicate clustering. Without a runner the scanner works on source
+    metadata only (useful for tests and metadata-only passes).
+    """
 
     def __init__(
-        self, source: MediaSource, store: ScanStore, config: CheckConfig | None = None
+        self,
+        source: MediaSource,
+        store: ScanStore,
+        config: CheckConfig | None = None,
+        probe_runner: CommandRunner | None = None,
+        *,
+        ffmpeg_bin: str = "ffmpeg",
+        ffprobe_bin: str = "ffprobe",
+        duplicate_threshold: int = 5,
     ) -> None:
         self._source = source
         self._store = store
         self._config = config or CheckConfig()
+        self._probe_runner = probe_runner
+        self._ffmpeg_bin = ffmpeg_bin
+        self._ffprobe_bin = ffprobe_bin
+        self._duplicate_threshold = duplicate_threshold
 
     def scan(self) -> ScanReport:
         report = ScanReport()
@@ -75,22 +96,39 @@ class IncrementalScanner:
             self._analyze(item, report)
 
         report.removed_items = len(self._store.mark_missing(seen_ids))
+        report.duplicate_groups = self._cluster_duplicates()
         logger.info(
-            "scan complete: %d total, %d new, %d changed, %d unchanged, %d removed",
+            "scan complete: %d total, %d new, %d changed, %d unchanged, %d removed, "
+            "%d duplicate groups",
             report.total_items,
             report.new_items,
             report.changed_items,
             report.unchanged_items,
             report.removed_items,
+            report.duplicate_groups,
         )
         return report
 
     def _analyze(self, item: MediaItem, report: ScanReport) -> None:
+        duration = item.duration_seconds
+        width = item.width
+        height = item.height
+        probe_ok: bool | None = None
+
+        if self._probe_runner is not None:
+            probe = probe_media(item.path, self._probe_runner, self._ffprobe_bin)
+            probe_ok = probe.ok
+            duration = probe.duration_seconds if probe.duration_seconds is not None else duration
+            width = probe.width if probe.width is not None else width
+            height = probe.height if probe.height is not None else height
+            self._compute_dhash(item, probe_ok)
+
         results = run_technical_checks(
             item.media_type,
-            duration_seconds=item.duration_seconds,
-            width=item.width,
-            height=item.height,
+            duration_seconds=duration,
+            width=width,
+            height=height,
+            probe_ok=probe_ok,
             config=self._config,
         )
         for result in results:
@@ -102,3 +140,24 @@ class IncrementalScanner:
                 json.dumps(result.details, sort_keys=True),
             )
         report.analyzed_item_ids.append(item.item_id)
+
+    def _compute_dhash(self, item: MediaItem, probe_ok: bool | None) -> None:
+        """Extract a grayscale frame and store its dHash (best effort)."""
+        if self._probe_runner is None or not probe_ok:
+            return
+        from .ffmpeg import extract_gray_bytes
+
+        gray = extract_gray_bytes(item.path, self._probe_runner, ffmpeg_bin=self._ffmpeg_bin)
+        if gray is None:
+            return
+        try:
+            self._store.save_dhash(item.item_id, dhash_from_gray(gray))
+        except ValueError:
+            logger.warning("dHash extraction produced unexpected geometry for %s", item.path)
+
+    def _cluster_duplicates(self) -> int:
+        """Recompute duplicate groups from stored hashes; returns group count."""
+        hashes = self._store.get_all_hashes()
+        groups = cluster_duplicates(hashes, threshold=self._duplicate_threshold)
+        self._store.replace_duplicate_groups([(g.anchor_id, list(g.member_ids)) for g in groups])
+        return len(groups)

@@ -2,12 +2,39 @@
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 
 from spmanager.checks import CheckConfig
 from spmanager.models import MediaType
 from spmanager.scanner import IncrementalScanner
 from tests.conftest import make_item
+
+
+class FakeProbeRunner:
+    """Fake CommandRunner returning canned ffprobe/ffmpeg output."""
+
+    def __init__(self, probe_json: str = "", gray: bytes = b"", rc: int = 0) -> None:
+        self._probe_json = probe_json
+        self._gray = gray
+        self._rc = rc
+
+    def run(self, args):
+        if args[0] == "ffprobe":
+            return (self._rc, self._probe_json, "")
+        return (0, "", "")
+
+    def run_bytes(self, args):
+        return (self._rc, self._gray, b"")
+
+
+def probe_payload(duration="12.5", width=1920, height=1080) -> str:
+    return json.dumps(
+        {
+            "streams": [{"codec_type": "video", "width": width, "height": height}],
+            "format": {"duration": duration},
+        }
+    )
 
 
 def test_first_scan_marks_all_items_new(media_source, store):
@@ -95,3 +122,68 @@ def test_empty_source_scan(media_source, store):
     report = scanner.scan()
     assert report.total_items == 0
     assert report.new_items == 0
+
+
+class TestProbeIntegration:
+    def test_probe_overrides_metadata_and_persists_corruption_check(self, media_source, store):
+        media_source.set_items([make_item("a")])
+        runner = FakeProbeRunner(probe_json=probe_payload(duration="3.0", width=640, height=480))
+        scanner = IncrementalScanner(media_source, store, probe_runner=runner)
+        scanner.scan()
+        rows = {r["check_name"]: r for r in store.get_check_results("a")}
+        assert rows["corruption"]["passed"] == 1
+        # Measured duration 3.0 s on a photo does not trigger video_duration,
+        # but resolution check must use the measured 640x480 (passes, > 64px).
+        assert rows["resolution"]["passed"] == 1
+
+    def test_failed_probe_marks_corruption(self, media_source, store):
+        media_source.set_items([make_item("a")])
+        runner = FakeProbeRunner(probe_json="not json", rc=1)
+        scanner = IncrementalScanner(media_source, store, probe_runner=runner)
+        scanner.scan()
+        rows = {r["check_name"]: r for r in store.get_check_results("a")}
+        assert rows["corruption"]["passed"] == 0
+
+    def test_dhash_computed_and_stored(self, media_source, store):
+        media_source.set_items([make_item("a")])
+        runner = FakeProbeRunner(probe_json=probe_payload(), gray=bytes(range(72)))
+        scanner = IncrementalScanner(media_source, store, probe_runner=runner)
+        scanner.scan()
+        hashes = store.get_all_hashes()
+        assert "a" in hashes
+        # bytes(range(72)) is an increasing gradient: no left pixel is brighter
+        # than its right neighbour, so the dHash is all zeros.
+        assert hashes["a"] == 0
+
+    def test_identical_frames_cluster_as_duplicates(self, media_source, store):
+        media_source.set_items([make_item("a"), make_item("b")])
+        runner = FakeProbeRunner(probe_json=probe_payload(), gray=bytes(72))
+        scanner = IncrementalScanner(media_source, store, probe_runner=runner)
+        report = scanner.scan()
+        assert report.duplicate_groups == 1
+        groups = store.get_duplicate_groups()
+        assert len(groups) == 1
+        assert set(groups[0][1]) == {"a", "b"}
+
+    def test_different_frames_no_duplicates(self, media_source, store):
+        media_source.set_items([make_item("a"), make_item("b")])
+
+        class AlternatingRunner(FakeProbeRunner):
+            calls = 0
+
+            def run_bytes(self, args):
+                AlternatingRunner.calls += 1
+                gray = bytes(72) if AlternatingRunner.calls % 2 == 1 else bytes(range(72))
+                return (0, gray, b"")
+
+        scanner = IncrementalScanner(media_source, store, probe_runner=AlternatingRunner())
+        report = scanner.scan()
+        assert report.duplicate_groups == 0
+
+    def test_no_runner_skips_probe_and_dhash(self, media_source, store):
+        media_source.set_items([make_item("a")])
+        scanner = IncrementalScanner(media_source, store)
+        scanner.scan()
+        rows = {r["check_name"]: r for r in store.get_check_results("a")}
+        assert json.loads(rows["corruption"]["details_json"])["reason"] == "not_probed"
+        assert store.get_all_hashes() == {}

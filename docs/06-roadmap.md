@@ -26,8 +26,9 @@ Phased delivery plan. Each phase ends with verifiable artifacts; open questions
       checks added to the check suite.
 - [x] Duplicate detection (`spmanager.duplicates`): pure-Python 64-bit dHash over FFmpeg-extracted
       9x8 grayscale frames, Hamming distance, single-linkage clustering (Q16).
-- [ ] Wire measurements into the scanner: probe → checks pipeline per item; black-interval and
-      duplicate-group aggregation into the scoring engine.
+- [x] Measurements wired into the scanner: optional FFmpeg probe per analyzed item (measured
+      duration/dimensions/corruption), dHash computation and storage, duplicate clustering with
+      persisted groups (`duplicate_groups` table).
 - **Exit criteria:** headless scan of a real library produces scored items in SQLite;
   re-scan is incremental; unit tests for each check.
 
