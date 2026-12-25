@@ -12,11 +12,16 @@ Phased delivery plan. Each phase ends with verifiable artifacts; open questions
 
 ## Phase 1 — Analysis core (headless)
 
-- Python project skeleton (backend package, tests, linting).
-- Synology Photos integration layer: enumeration via API + filesystem fallback (Q08).
-- Incremental scan orchestrator with SQLite persistence (Q12).
-- Technical check workers: black frame, blur, exposure, duration, corruption, pHash duplicates
-  (Q15, Q16).
+- [x] Python project skeleton (`src/spmanager` package, pytest + coverage gate at 90%, ruff,
+      mypy strict, GitHub Actions CI on Python 3.11/3.12).
+- [x] `MediaSource` protocol abstraction (ADR-0007); official DSM API client is next.
+- [x] Incremental scan orchestrator with SQLite persistence and fingerprint change detection
+      (ADR-0008): new / changed / unchanged / removed item accounting.
+- [x] Technical check core: video duration, resolution, black frame, blur — pure logic with
+      pluggable measurement inputs (FFmpeg signalstats layer comes next).
+- [ ] DSM official API client implementation (Q08) against recorded fixtures.
+- [ ] FFmpeg integration for luma/blur measurements; exposure and corruption checks.
+- [ ] pHash duplicate detection (Q16).
 - **Exit criteria:** headless scan of a real library produces scored items in SQLite;
   re-scan is incremental; unit tests for each check.
 

@@ -1,0 +1,104 @@
+"""Incremental scan orchestrator (ADR-0008: polling-based).
+
+A scan cycle:
+1. Enumerate items from the configured :class:`MediaSource`.
+2. For each item, compare its fingerprint with the stored one.
+3. Analyze only new/changed items; persist results.
+4. Remove items that disappeared from the source.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass, field
+
+from .checks import CheckConfig, run_technical_checks
+from .models import MediaItem
+from .source import MediaSource
+from .storage import ScanStore
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class ScanReport:
+    """Summary of one scan cycle."""
+
+    total_items: int = 0
+    new_items: int = 0
+    changed_items: int = 0
+    unchanged_items: int = 0
+    removed_items: int = 0
+    analyzed_item_ids: list[str] = field(default_factory=list)
+
+
+class IncrementalScanner:
+    """Coordinates source enumeration, change detection, and analysis."""
+
+    def __init__(
+        self, source: MediaSource, store: ScanStore, config: CheckConfig | None = None
+    ) -> None:
+        self._source = source
+        self._store = store
+        self._config = config or CheckConfig()
+
+    def scan(self) -> ScanReport:
+        report = ScanReport()
+        items = self._source.list_items()
+        report.total_items = len(items)
+        seen_ids: set[str] = set()
+
+        for item in items:
+            seen_ids.add(item.item_id)
+            # Check existence BEFORE upsert: upsert returns True for both
+            # brand-new and changed items, so the prior state decides.
+            existed_before = self._store.get_fingerprint(item.item_id) is not None
+            fingerprint_changed = self._store.upsert_item(
+                item.item_id,
+                item.path,
+                item.media_type,
+                item.size_bytes,
+                item.modified_at,
+                width=item.width,
+                height=item.height,
+                duration_seconds=item.duration_seconds,
+            )
+            previous = self._store.get_check_results(item.item_id)
+            if not fingerprint_changed and previous:
+                report.unchanged_items += 1
+                continue
+            if existed_before:
+                report.changed_items += 1
+            else:
+                report.new_items += 1
+            self._analyze(item, report)
+
+        report.removed_items = len(self._store.mark_missing(seen_ids))
+        logger.info(
+            "scan complete: %d total, %d new, %d changed, %d unchanged, %d removed",
+            report.total_items,
+            report.new_items,
+            report.changed_items,
+            report.unchanged_items,
+            report.removed_items,
+        )
+        return report
+
+    def _analyze(self, item: MediaItem, report: ScanReport) -> None:
+        results = run_technical_checks(
+            item.media_type,
+            duration_seconds=item.duration_seconds,
+            width=item.width,
+            height=item.height,
+            config=self._config,
+        )
+        for result in results:
+            self._store.save_check_result(
+                item.item_id,
+                result.check_name,
+                result.passed,
+                result.score,
+                json.dumps(result.details, sort_keys=True),
+            )
+        report.analyzed_item_ids.append(item.item_id)
