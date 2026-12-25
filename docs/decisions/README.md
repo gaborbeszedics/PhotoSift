@@ -1,0 +1,12 @@
+# Architecture Decision Records
+
+Each significant decision is recorded here as a short ADR. Format inspired by
+Michael Nygard's ADR pattern.
+
+| ADR | Title | Status |
+|---|---|---|
+| [0001](ADR-0001-distribution-route.md) | Distribution route: SynoCommunity spksrc | Accepted |
+| [0002](ADR-0002-ai-inference-location.md) | AI inference on an external LAN vision server | Accepted |
+| [0003](ADR-0003-tech-stack.md) | Python backend + React/Vite/TS/MUI web UI | Accepted |
+| [0004](ADR-0004-documentation-language.md) | Documentation language: English | Accepted |
+| [0005](ADR-0005-repository-and-license.md) | Repository name and MIT license | Accepted |

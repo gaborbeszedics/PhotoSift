@@ -1,0 +1,62 @@
+# Roadmap
+
+Phased delivery plan. Each phase ends with verifiable artifacts; open questions
+([05-open-questions.md](05-open-questions.md)) are resolved as they block a phase.
+
+## Phase 0 — Foundation ✅ (this commit)
+
+- Repository initialized (public, MIT).
+- Full documentation set: charter, architecture, package research, scoring draft, open
+  questions, roadmap, ADRs.
+- **Exit criteria:** docs reviewed; no personal/environment-specific values in the repo.
+
+## Phase 1 — Analysis core (headless)
+
+- Python project skeleton (backend package, tests, linting).
+- Synology Photos integration layer: enumeration via API + filesystem fallback (Q08).
+- Incremental scan orchestrator with SQLite persistence (Q12).
+- Technical check workers: black frame, blur, exposure, duration, corruption, pHash duplicates
+  (Q15, Q16).
+- **Exit criteria:** headless scan of a real library produces scored items in SQLite;
+  re-scan is incremental; unit tests for each check.
+
+## Phase 2 — AI semantic layer
+
+- OpenAI-compatible vision client with frame/thumbnail extraction (Q04, Q05, Q06).
+- Structured JSON responses, caching, retry/concurrency controls.
+- Scoring engine v1: weighted aggregation + hard rules + categories (Q07).
+- **Exit criteria:** end-to-end run with a local vision server; technical-only fallback mode
+  works when the endpoint is down.
+
+## Phase 3 — Web UI
+
+- React/Vite/TS/MUI SPA: dashboard, item browser, detail view with score explanation, review
+  workflow, settings (Q10, Q11, Q14, Q19).
+- Scan control + live progress (WebSocket/SSE).
+- **Exit criteria:** full user journey usable in a browser: configure → scan → review → export.
+
+## Phase 4 — SPK packaging
+
+- spksrc package directory: Makefile, INFO, service scripts, PLIST, wizard (Q01, Q02, Q03, Q13).
+- Build in Docker dev environment; install/upgrade/uninstall tested on a real DSM 7.x NAS.
+- **Exit criteria:** SPK installs cleanly from a local build; service survives reboot;
+  uninstall leaves no residue outside `@appdata`.
+
+## Phase 5 — SynoCommunity publication
+
+- GitHub Actions build pipeline; release artifacts.
+- PR against SynoCommunity/spksrc following community conventions (Q17, Q20).
+- **Exit criteria:** PR merged (or manual-install path documented as fallback); package appears
+  in the SynoCommunity repository.
+
+## Phase 6 — Hardening & polish
+
+- Calibration helper, performance tuning for large libraries, i18n if decided (Q14),
+  documentation site, screenshots/GIFs for the README.
+
+## Working agreements
+
+- Every phase updates [05-open-questions.md](05-open-questions.md) and adds ADRs for decisions.
+- No destructive operations anywhere in the codebase — enforced by design and review.
+- Public repository hygiene: no environment-specific values, secrets, or personal identifiers
+  in commits, docs, or issues.
