@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from .checks import CheckConfig, run_technical_checks
@@ -71,7 +72,12 @@ class IncrementalScanner:
         self._analyzer = analyzer
         self._scoring_config = scoring_config or ScoringConfig()
 
-    def scan(self) -> ScanReport:
+    def scan(self, progress: Callable[[MediaItem], None] | None = None) -> ScanReport:
+        """Run one scan cycle.
+
+        ``progress`` is called after each analyzed item (used by the API layer
+        to stream live scan progress over SSE).
+        """
         report = ScanReport()
         items = self._source.list_items()
         report.total_items = len(items)
@@ -101,6 +107,8 @@ class IncrementalScanner:
             else:
                 report.new_items += 1
             self._analyze(item, report)
+            if progress is not None:
+                progress(item)
 
         report.removed_items = len(self._store.mark_missing(seen_ids))
         report.duplicate_groups = self._cluster_duplicates()

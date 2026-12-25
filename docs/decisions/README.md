@@ -16,4 +16,4 @@ Michael Nygard's ADR pattern.
 | [0009](ADR-0009-python-baseline.md) | Python 3.11 baseline and dependency strategy | Accepted |
 | [0010](ADR-0010-ui-auth-and-i18n.md) | Web UI authentication (local first, SSO later) and i18n (EN+HU at launch) | Accepted |
 | [0011](ADR-0011-community-funding.md) | Community funding via GitHub Sponsors | Accepted |
-| [0005](ADR-0005-repository-and-license.md) | Repository name and MIT license | Accepted |
+| [0012](ADR-0012-backend-api-stdlib.md) | Backend API built on the Python standard library | Accepted |

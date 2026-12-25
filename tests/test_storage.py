@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from datetime import timedelta
 
+import pytest
+
 from spmanager.models import MediaType
 from tests.conftest import make_item
 
@@ -187,3 +189,111 @@ class TestItemScores:
         store.save_item_score("a", 0.5, "review", None)
         store.mark_missing(set())
         assert store.get_item_score("a") is None
+
+
+class TestReviewStatus:
+    def _add(self, store, item_id):
+        from tests.conftest import make_item
+
+        item = make_item(item_id)
+        store.upsert_item(
+            item.item_id, item.path, item.media_type, item.size_bytes, item.modified_at
+        )
+
+    def test_default_is_none(self, store):
+        self._add(store, "a")
+        rows = store.list_items()
+        assert rows[0]["review_status"] == "none"
+
+    def test_set_and_filter(self, store):
+        self._add(store, "a")
+        self._add(store, "b")
+        store.set_review_status("a", "reviewed")
+        rows = store.list_items(review_status="reviewed")
+        assert [r["item_id"] for r in rows] == ["a"]
+
+    def test_invalid_status_raises(self, store):
+        self._add(store, "a")
+        with pytest.raises(ValueError, match="invalid review status"):
+            store.set_review_status("a", "deleted")
+
+
+class TestListAndStats:
+    def _seed(self, store, item_id, score=None, category="keep"):
+        from tests.conftest import make_item
+
+        item = make_item(item_id)
+        store.upsert_item(
+            item.item_id, item.path, item.media_type, item.size_bytes, item.modified_at
+        )
+        if score is not None:
+            store.save_item_score(item_id, score, category, None)
+
+    def test_unscored_items_have_null_score_fields(self, store):
+        self._seed(store, "a")
+        rows = store.list_items()
+        assert rows[0]["total_score"] is None
+        assert rows[0]["category"] is None
+
+    def test_count_matches_list_without_pagination(self, store):
+        for i in range(7):
+            self._seed(store, f"i{i}", score=0.5)
+        assert store.count_items() == 7
+        assert len(store.list_items(limit=3)) == 3
+        assert store.count_items(category="keep") == 7
+        assert store.count_items(min_score=0.6) == 0
+
+    def test_count_by_category_includes_unscored(self, store):
+        self._seed(store, "a", score=0.9, category="keep")
+        self._seed(store, "b", score=0.1, category="discard-candidate")
+        self._seed(store, "c")
+        counts = store.count_by_category()
+        assert counts["keep"] == 1
+        assert counts["discard-candidate"] == 1
+        assert counts["unscored"] == 1
+
+    def test_item_detail_shape(self, store):
+        self._seed(store, "a", score=0.8)
+        store.save_check_result("a", "blur", True, 0.9)
+        detail = store.get_item_detail("a")
+        assert detail is not None
+        assert detail["item"]["item_id"] == "a"
+        assert detail["score"]["total_score"] == 0.8
+        assert detail["checks"][0]["check_name"] == "blur"
+        assert detail["semantic"] is None
+        assert detail["duplicates"] == []
+
+    def test_item_detail_missing_returns_none(self, store):
+        assert store.get_item_detail("nope") is None
+
+
+class TestMigration:
+    def test_old_database_gains_review_status_column(self, tmp_path):
+        import sqlite3
+
+        db_path = tmp_path / "old.db"
+        # Simulate a pre-Phase-3 database without the review_status column.
+        conn = sqlite3.connect(db_path)
+        conn.execute(
+            """
+            CREATE TABLE items (
+                item_id TEXT PRIMARY KEY, path TEXT NOT NULL UNIQUE,
+                media_type TEXT NOT NULL, size_bytes INTEGER NOT NULL,
+                modified_at REAL NOT NULL, width INTEGER, height INTEGER,
+                duration_seconds REAL, dhash INTEGER,
+                first_seen_at REAL NOT NULL, last_seen_at REAL NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            "INSERT INTO items VALUES ('a', '/p/a.jpg', 'photo', 1, 2.0, "
+            "NULL, NULL, NULL, NULL, 3.0, 4.0)"
+        )
+        conn.commit()
+        conn.close()
+
+        from spmanager.storage import ScanStore
+
+        with ScanStore(db_path) as store:
+            rows = store.list_items()
+            assert rows[0]["review_status"] == "none"

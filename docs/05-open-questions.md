@@ -23,7 +23,7 @@ All questions that must be resolved before or during implementation. Status: `op
 | Q16 | Duplicate clustering scale: pHash index size & performance for 100k+ items | Technical | open | Needs benchmark on realistic library sizes |
 | Q17 | Release/versioning policy aligned with SynoCommunity update policy | Packaging | open | See docs.synocommunity.com publishing/update-policy |
 | Q18 | ARM model support (later phase?) | Packaging | deferred | v1 targets x86_64 only |
-| Q19 | Export format for discard candidates (CSV columns, album links) | UI | open | Feeds user's manual cleanup workflow |
+| Q19 | Export format for discard candidates (CSV columns, album links) | UI | decided | v1: CSV via `GET /api/export` — columns: item_id, path, media_type, size_bytes, modified_at (ISO), total_score, category, hard_rule, review_status; album links deferred (read-only v1) |
 | Q20 | License compatibility of all bundled third-party components | Legal | open | MIT project; FFmpeg licensing (LGPL/GPL build flags) must be checked |
 
 ## Decided (see ADRs)
@@ -40,4 +40,5 @@ All questions that must be resolved before or during implementation. Status: `op
 | D08 | Python 3.11 baseline; wheel-only native dependencies | [ADR-0009](decisions/ADR-0009-python-baseline.md) |
 | D09 | UI auth: local first, DSM SSO later; i18n: EN + HU at launch | [ADR-0010](decisions/ADR-0010-ui-auth-and-i18n.md) |
 | D10 | Community funding via GitHub Sponsors only | [ADR-0011](decisions/ADR-0011-community-funding.md) |
+| D11 | Backend API built on the Python standard library (no web framework) | [ADR-0012](decisions/ADR-0012-backend-api-stdlib.md) |
 | D05 | Repository name & license: SynologyPhotosManager, MIT | [ADR-0005](decisions/ADR-0005-repository-and-license.md) |

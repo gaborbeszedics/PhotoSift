@@ -1,0 +1,401 @@
+"""Endpoint-level tests for the API application layer (no sockets involved)."""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from spmanager.api.app import MASKED, App
+from spmanager.api.auth import AuthStore
+from spmanager.api.http import Request, Response
+from spmanager.api.settings import SettingsStore
+from spmanager.scanner import ScanReport
+from spmanager.storage import ScanStore
+from tests.conftest import make_item
+
+
+class FakeScanner:
+    """Scannable returning a canned report; optionally slow or failing."""
+
+    def __init__(self, *, delay: float = 0.0, fail: bool = False) -> None:
+        self._delay = delay
+        self._fail = fail
+        self.progressed: list[str] = []
+
+    def scan(self, progress=None):
+        for item_id in ("a", "b"):
+            if self._delay:
+                time.sleep(self._delay)
+            if progress is not None:
+                progress(make_item(item_id))
+                self.progressed.append(item_id)
+        if self._fail:
+            raise RuntimeError("boom")
+        return ScanReport(total_items=2, new_items=2, analyzed_item_ids=["a", "b"])
+
+
+class BlockingScanner:
+    """Signals when its scan starts, then blocks until released.
+
+    The progress callback fires *after* release so tests can subscribe to the
+    event stream before any item event is published.
+    """
+
+    def __init__(self) -> None:
+        self.release = threading.Event()
+        self.started = threading.Event()
+
+    def scan(self, progress=None):
+        self.started.set()
+        self.release.wait(timeout=5)
+        if progress is not None:
+            progress(make_item("a"))
+        return ScanReport(total_items=1, new_items=1, analyzed_item_ids=["a"])
+
+
+@pytest.fixture
+def env(tmp_path: Path) -> SimpleNamespace:
+    scan_store = ScanStore(tmp_path / "scan.db")
+    auth_store = AuthStore(tmp_path / "auth.db")
+    settings_store = SettingsStore(tmp_path / "settings.db")
+    scanner = FakeScanner()
+    app = App(
+        scan_store=scan_store,
+        auth_store=auth_store,
+        settings_store=settings_store,
+        scanner_factory=lambda: scanner,
+    )
+    yield SimpleNamespace(
+        app=app,
+        scan_store=scan_store,
+        auth_store=auth_store,
+        settings_store=settings_store,
+        scanner=scanner,
+    )
+    scan_store.close()
+    auth_store.close()
+    settings_store.close()
+
+
+def _split(path: str, query: str) -> tuple[str, str]:
+    """Allow helpers to accept ``/api/items?limit=2`` style paths."""
+    if "?" in path:
+        path, _, embedded = path.partition("?")
+        query = f"{embedded}&{query}" if query else embedded
+    return path, query
+
+
+def get(app: App, path: str, token: str | None = None, query: str = "") -> Response:
+    path, query = _split(path, query)
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    return app.handle(Request.create("GET", path, query, headers))
+
+
+def post(app: App, path: str, payload: Any = None, token: str | None = None) -> Response:
+    path, query = _split(path, "")
+    body = json.dumps(payload).encode() if payload is not None else b""
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    return app.handle(Request.create("POST", path, query, headers, body))
+
+
+def put(app: App, path: str, payload: Any = None, token: str | None = None) -> Response:
+    path, query = _split(path, "")
+    body = json.dumps(payload).encode() if payload is not None else b""
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    return app.handle(Request.create("PUT", path, query, headers, body))
+
+
+def setup_admin(app: App) -> str:
+    response = post(app, "/api/auth/setup", {"username": "admin", "password": "longpassword1"})
+    assert response.status == 201
+    token: str = json.loads(response.body)["token"]
+    return token
+
+
+def seed_item(
+    store: ScanStore, item_id: str, *, score: float = 0.8, category: str = "keep"
+) -> None:
+    item = make_item(item_id)
+    store.upsert_item(
+        item.item_id,
+        item.path,
+        item.media_type,
+        item.size_bytes,
+        item.modified_at,
+        width=item.width,
+        height=item.height,
+        duration_seconds=item.duration_seconds,
+    )
+    store.save_item_score(item_id, score, category, None)
+
+
+def wait_for_scan(app: App, timeout: float = 5.0) -> dict[str, Any]:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        status = app.scan_service.status()
+        if status["state"] in ("done", "error"):
+            return status
+        time.sleep(0.05)
+    raise AssertionError("scan did not finish in time")
+
+
+class TestHealthAndRouting:
+    def test_health_is_public(self, env):
+        response = get(env.app, "/api/health")
+        assert response.status == 200
+        assert json.loads(response.body) == {"status": "ok"}
+
+    def test_unknown_path_404(self, env):
+        assert get(env.app, "/api/nope").status == 404
+
+    def test_wrong_method_405(self, env):
+        headers = {}
+        response = env.app.handle(Request.create("DELETE", "/api/health", "", headers))
+        assert response.status == 405
+
+
+class TestAuthMiddleware:
+    def test_protected_path_without_token_401(self, env):
+        assert get(env.app, "/api/items").status == 401
+
+    def test_invalid_token_401(self, env):
+        assert get(env.app, "/api/items", token="bogus").status == 401
+
+    def test_setup_open_only_before_configuration(self, env):
+        response = post(
+            env.app, "/api/auth/setup", {"username": "admin", "password": "longpassword1"}
+        )
+        assert response.status == 201
+        # Now configured: setup without token is rejected (401), not 409.
+        second = post(env.app, "/api/auth/setup", {"username": "x", "password": "longpassword2"})
+        assert second.status == 401
+
+    def test_login_and_me(self, env):
+        token = setup_admin(env.app)
+        me = get(env.app, "/api/auth/me", token=token)
+        assert json.loads(me.body)["username"] == "admin"
+
+    def test_login_wrong_credentials_401(self, env):
+        setup_admin(env.app)
+        response = post(env.app, "/api/auth/login", {"username": "admin", "password": "wrong"})
+        assert response.status == 401
+
+    def test_logout_invalidates_token(self, env):
+        token = setup_admin(env.app)
+        assert post(env.app, "/api/auth/logout", token=token).status == 200
+        assert get(env.app, "/api/items", token=token).status == 401
+
+    def test_auth_status_reports_configuration(self, env):
+        before = json.loads(get(env.app, "/api/auth/status").body)
+        assert before == {"configured": False, "authenticated": False}
+        token = setup_admin(env.app)
+        after = json.loads(get(env.app, "/api/auth/status", token=token).body)
+        assert after == {"configured": True, "authenticated": True}
+
+    def test_setup_rejects_weak_password(self, env):
+        response = post(env.app, "/api/auth/setup", {"username": "admin", "password": "short"})
+        assert response.status == 400
+
+
+class TestItemsEndpoints:
+    def test_list_items_requires_auth_then_works(self, env):
+        token = setup_admin(env.app)
+        seed_item(env.scan_store, "a")
+        response = get(env.app, "/api/items", token=token)
+        payload = json.loads(response.body)
+        assert payload["total"] == 1
+        assert payload["items"][0]["item_id"] == "a"
+
+    def test_list_filters(self, env):
+        token = setup_admin(env.app)
+        seed_item(env.scan_store, "keep1", score=0.9, category="keep")
+        seed_item(env.scan_store, "drop1", score=0.1, category="discard-candidate")
+        payload = json.loads(get(env.app, "/api/items?category=keep", token=token).body)
+        assert [i["item_id"] for i in payload["items"]] == ["keep1"]
+        payload = json.loads(get(env.app, "/api/items?min_score=0.5", token=token).body)
+        assert payload["total"] == 1
+        payload = json.loads(get(env.app, "/api/items?q=drop", token=token).body)
+        assert [i["item_id"] for i in payload["items"]] == ["drop1"]
+
+    def test_pagination(self, env):
+        token = setup_admin(env.app)
+        for i in range(5):
+            seed_item(env.scan_store, f"item{i}")
+        payload = json.loads(get(env.app, "/api/items?limit=2&offset=2", token=token).body)
+        assert len(payload["items"]) == 2
+        assert payload["total"] == 5
+
+    def test_invalid_query_param_400(self, env):
+        token = setup_admin(env.app)
+        assert get(env.app, "/api/items?limit=abc", token=token).status == 400
+        assert get(env.app, "/api/items?min_score=xyz", token=token).status == 400
+
+    def test_item_detail(self, env):
+        token = setup_admin(env.app)
+        seed_item(env.scan_store, "a")
+        env.scan_store.save_check_result("a", "blur", True, 0.9)
+        payload = json.loads(get(env.app, "/api/items/a", token=token).body)
+        assert payload["item"]["item_id"] == "a"
+        assert payload["score"]["total_score"] == 0.8
+        assert payload["checks"][0]["check_name"] == "blur"
+
+    def test_item_detail_404(self, env):
+        token = setup_admin(env.app)
+        assert get(env.app, "/api/items/missing", token=token).status == 404
+
+
+class TestReviewWorkflow:
+    def test_set_review_status(self, env):
+        token = setup_admin(env.app)
+        seed_item(env.scan_store, "a")
+        response = put(env.app, "/api/items/a/review", {"status": "reviewed"}, token=token)
+        assert response.status == 200
+        payload = json.loads(get(env.app, "/api/items?review_status=reviewed", token=token).body)
+        assert [i["item_id"] for i in payload["items"]] == ["a"]
+
+    def test_invalid_status_400(self, env):
+        token = setup_admin(env.app)
+        seed_item(env.scan_store, "a")
+        response = put(env.app, "/api/items/a/review", {"status": "deleted"}, token=token)
+        assert response.status == 400
+
+    def test_unknown_item_404(self, env):
+        token = setup_admin(env.app)
+        response = put(env.app, "/api/items/missing/review", {"status": "reviewed"}, token=token)
+        assert response.status == 404
+
+
+class TestStats:
+    def test_category_counts(self, env):
+        token = setup_admin(env.app)
+        seed_item(env.scan_store, "a", category="keep")
+        seed_item(env.scan_store, "b", category="discard-candidate")
+        item = make_item("c")
+        env.scan_store.upsert_item(
+            item.item_id, item.path, item.media_type, item.size_bytes, item.modified_at
+        )
+        payload = json.loads(get(env.app, "/api/stats", token=token).body)
+        assert payload["by_category"]["keep"] == 1
+        assert payload["by_category"]["discard-candidate"] == 1
+        assert payload["by_category"]["unscored"] == 1
+        assert payload["total_items"] == 3
+
+
+class TestScanEndpoints:
+    def test_start_and_complete(self, env):
+        token = setup_admin(env.app)
+        response = post(env.app, "/api/scan", token=token)
+        assert response.status == 202
+        status = wait_for_scan(env.app)
+        assert status["state"] == "done"
+        assert status["last_report"]["total_items"] == 2
+
+    def test_concurrent_start_409(self, env):
+        blocking = BlockingScanner()
+        env.app.scan_service._factory = lambda: blocking  # noqa: SLF001 — test wiring
+        token = setup_admin(env.app)
+        assert post(env.app, "/api/scan", token=token).status == 202
+        assert blocking.started.wait(timeout=5)
+        assert post(env.app, "/api/scan", token=token).status == 409
+        blocking.release.set()
+        wait_for_scan(env.app)
+
+    def test_scanner_failure_reported(self, env):
+        env.app.scan_service._factory = lambda: FakeScanner(fail=True)  # noqa: SLF001
+        token = setup_admin(env.app)
+        post(env.app, "/api/scan", token=token)
+        status = wait_for_scan(env.app)
+        assert status["state"] == "error"
+        assert status["error"] == "boom"
+
+    def test_sse_endpoint_returns_stream(self, env):
+        token = setup_admin(env.app)
+        response = get(env.app, "/api/scan/events", token=token)
+        assert response.stream is not None
+        assert response.headers["Content-Type"] == "text/event-stream"
+        first = next(response.stream)  # snapshot even when idle
+        assert first.startswith(b"event: status")
+
+
+class TestSettingsEndpoints:
+    def test_put_and_get_roundtrip(self, env):
+        token = setup_admin(env.app)
+        response = put(env.app, "/api/settings", {"vision": {"model": "m1"}}, token=token)
+        assert response.status == 200
+        payload = json.loads(get(env.app, "/api/settings", token=token).body)
+        assert payload["settings"]["vision"] == {"model": "m1"}
+
+    def test_api_key_masked_on_read(self, env):
+        token = setup_admin(env.app)
+        put(env.app, "/api/settings", {"vision": {"api_key": "secret"}}, token=token)
+        payload = json.loads(get(env.app, "/api/settings", token=token).body)
+        assert payload["settings"]["vision"]["api_key"] == MASKED
+
+    def test_masked_key_preserved_on_write(self, env):
+        token = setup_admin(env.app)
+        put(env.app, "/api/settings", {"vision": {"api_key": "secret"}}, token=token)
+        put(env.app, "/api/settings", {"vision": {"api_key": MASKED, "model": "m2"}}, token=token)
+        stored = env.settings_store.get("vision")
+        assert stored["api_key"] == "secret"
+        assert stored["model"] == "m2"
+
+    def test_unknown_section_400(self, env):
+        token = setup_admin(env.app)
+        response = put(env.app, "/api/settings", {"bogus": {}}, token=token)
+        assert response.status == 400
+
+    def test_non_object_section_400(self, env):
+        token = setup_admin(env.app)
+        response = put(env.app, "/api/settings", {"vision": "nope"}, token=token)
+        assert response.status == 400
+
+
+class TestExport:
+    def test_csv_export(self, env):
+        token = setup_admin(env.app)
+        seed_item(env.scan_store, "a", score=0.1, category="discard-candidate")
+        response = get(env.app, "/api/export?category=discard-candidate", token=token)
+        assert response.status == 200
+        assert response.headers["Content-Type"].startswith("text/csv")
+        assert "attachment" in response.headers.get("Content-Disposition", "")
+        text = response.body.decode()
+        lines = text.strip().splitlines()
+        assert lines[0].startswith("item_id,path,media_type")
+        assert any(line.startswith("a,") for line in lines[1:])
+
+
+class TestScanServiceEvents:
+    def test_progress_events_streamed(self):
+        from spmanager.api.app import ScanService
+
+        blocking = BlockingScanner()
+        service = ScanService(lambda: blocking)
+        assert service.start() is True
+        assert blocking.started.wait(timeout=5)
+        # Subscribe while the scan is running: snapshot, then live events.
+        stream = service.subscribe()
+        snapshot = next(stream)
+        assert snapshot.startswith(b"event: status")
+        blocking.release.set()
+        events = b"".join(stream).decode()
+        assert "event: item" in events
+        assert "event: done" in events
+
+    def test_start_returns_false_while_running(self):
+        from spmanager.api.app import ScanService
+
+        blocking = BlockingScanner()
+        service = ScanService(lambda: blocking)
+        assert service.start() is True
+        assert blocking.started.wait(timeout=5)
+        assert service.start() is False
+        blocking.release.set()
+        deadline = time.time() + 5
+        while service.status()["state"] == "running" and time.time() < deadline:
+            time.sleep(0.05)

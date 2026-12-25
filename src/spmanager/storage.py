@@ -11,6 +11,7 @@ import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
+from .db import LockedConnection
 from .models import Fingerprint, MediaType
 
 _SCHEMA = """
@@ -24,6 +25,7 @@ CREATE TABLE IF NOT EXISTS items (
     height      INTEGER,
     duration_seconds REAL,
     dhash       INTEGER,
+    review_status TEXT NOT NULL DEFAULT 'none',
     first_seen_at   REAL NOT NULL,
     last_seen_at    REAL NOT NULL
 );
@@ -61,17 +63,29 @@ CREATE TABLE IF NOT EXISTS item_scores (
 CREATE INDEX IF NOT EXISTS idx_items_last_seen ON items(last_seen_at);
 """
 
+#: Valid values for ``items.review_status`` (review workflow, Phase 3).
+REVIEW_STATUSES = ("none", "reviewed", "ignored")
+
 
 class ScanStore:
     """Thin wrapper around the SQLite scan-state database."""
 
     def __init__(self, db_path: str | Path) -> None:
         self._db_path = Path(db_path)
-        self._conn = sqlite3.connect(self._db_path)
+        self._conn = LockedConnection(self._db_path)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.executescript(_SCHEMA)
+        self._migrate()
         self._conn.commit()
+
+    def _migrate(self) -> None:
+        """Apply in-place schema migrations for databases created by older versions."""
+        columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(items)")}
+        if "review_status" not in columns:
+            self._conn.execute(
+                "ALTER TABLE items ADD COLUMN review_status TEXT NOT NULL DEFAULT 'none'"
+            )
 
     def close(self) -> None:
         self._conn.close()
@@ -269,3 +283,136 @@ class ScanStore:
             return None
         result: sqlite3.Row = row
         return result
+
+    # -- review workflow ----------------------------------------------------
+
+    def set_review_status(self, item_id: str, status: str) -> None:
+        """Set the human review status of an item (none/reviewed/ignored)."""
+        if status not in REVIEW_STATUSES:
+            raise ValueError(f"invalid review status: {status!r}")
+        self._conn.execute(
+            "UPDATE items SET review_status = ? WHERE item_id = ?", (status, item_id)
+        )
+        self._conn.commit()
+
+    # -- browsing / dashboard queries ---------------------------------------
+
+    @staticmethod
+    def _build_item_filters(
+        category: str | None,
+        min_score: float | None,
+        max_score: float | None,
+        review_status: str | None,
+        search: str | None,
+    ) -> tuple[str, list[object]]:
+        clauses: list[str] = []
+        params: list[object] = []
+        if category is not None:
+            clauses.append("s.category = ?")
+            params.append(category)
+        if min_score is not None:
+            clauses.append("s.total_score >= ?")
+            params.append(min_score)
+        if max_score is not None:
+            clauses.append("s.total_score <= ?")
+            params.append(max_score)
+        if review_status is not None:
+            clauses.append("i.review_status = ?")
+            params.append(review_status)
+        if search:
+            clauses.append("i.path LIKE ?")
+            params.append(f"%{search}%")
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        return where, params
+
+    def list_items(
+        self,
+        *,
+        category: str | None = None,
+        min_score: float | None = None,
+        max_score: float | None = None,
+        review_status: str | None = None,
+        search: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[sqlite3.Row]:
+        """List items joined with their scores; unscored items have NULL score fields."""
+        where, params = self._build_item_filters(
+            category, min_score, max_score, review_status, search
+        )
+        rows = self._conn.execute(
+            f"""
+            SELECT i.item_id, i.path, i.media_type, i.size_bytes, i.modified_at,
+                   i.width, i.height, i.duration_seconds, i.review_status,
+                   s.total_score, s.category, s.hard_rule
+            FROM items i
+            LEFT JOIN item_scores s ON s.item_id = i.item_id
+            {where}
+            ORDER BY s.total_score ASC, i.path ASC
+            LIMIT ? OFFSET ?
+            """,
+            [*params, limit, offset],
+        ).fetchall()
+        return list(rows)
+
+    def count_items(
+        self,
+        *,
+        category: str | None = None,
+        min_score: float | None = None,
+        max_score: float | None = None,
+        review_status: str | None = None,
+        search: str | None = None,
+    ) -> int:
+        """Count items matching the same filters as :meth:`list_items` (no pagination)."""
+        where, params = self._build_item_filters(
+            category, min_score, max_score, review_status, search
+        )
+        row = self._conn.execute(
+            f"""
+            SELECT COUNT(*) AS n
+            FROM items i
+            LEFT JOIN item_scores s ON s.item_id = i.item_id
+            {where}
+            """,
+            params,
+        ).fetchone()
+        return int(row["n"])
+
+    def get_item_detail(self, item_id: str) -> dict[str, object] | None:
+        """Full detail for one item: metadata, score, checks, semantic payload, duplicates."""
+        item = self._conn.execute("SELECT * FROM items WHERE item_id = ?", (item_id,)).fetchone()
+        if item is None:
+            return None
+        score = self.get_item_score(item_id)
+        checks = [dict(row) for row in self.get_check_results(item_id)]
+        semantic_raw = self.get_semantic_cache(item_id)
+        semantic: object = None
+        if semantic_raw is not None:
+            try:
+                semantic = json.loads(semantic_raw)
+            except json.JSONDecodeError:
+                semantic = None
+        duplicates: list[str] = []
+        for _anchor, members in self.get_duplicate_groups():
+            if item_id in members:
+                duplicates = [m for m in members if m != item_id]
+                break
+        return {
+            "item": dict(item),
+            "score": dict(score) if score is not None else None,
+            "checks": checks,
+            "semantic": semantic,
+            "duplicates": duplicates,
+        }
+
+    def count_by_category(self) -> dict[str, int]:
+        """Scored-item counts per category, plus ``unscored`` for items without a score."""
+        rows = self._conn.execute(
+            "SELECT category, COUNT(*) AS n FROM item_scores GROUP BY category"
+        ).fetchall()
+        counts: dict[str, int] = {row["category"]: row["n"] for row in rows}
+        total = self._conn.execute("SELECT COUNT(*) AS n FROM items").fetchone()["n"]
+        scored = sum(counts.values())
+        counts["unscored"] = max(0, total - scored)
+        return counts

@@ -10,7 +10,7 @@ flowchart TB
     subgraph NAS [Synology NAS — DSM 7.x]
         subgraph PKG [SynologyPhotosManager package]
             WEB[Web UI — React SPA]
-            API[Backend API — Python / FastAPI]
+            API[Backend API — Python stdlib]
             SCAN[Scan orchestrator\nfull + incremental]
             TECH[Technical analysis workers\nFFmpeg / image metrics]
             SEM[Semantic analysis client\nOpenAI-compatible]
@@ -23,7 +23,7 @@ flowchart TB
         VISION[Vision inference server\nOpenAI-compatible API\nGPU machine / local LLM stack]
     end
 
-    WEB -->|REST / WebSocket| API
+    WEB -->|REST / SSE| API
     API --> SCAN
     SCAN --> PHOTOS
     SCAN --> TECH
@@ -45,8 +45,8 @@ flowchart TB
 
 ### 2. Backend (Python)
 
-- **API layer** (FastAPI): REST endpoints for settings, scan control, item browsing, score
-  queries; WebSocket/SSE for scan progress.
+- **API layer** (Python stdlib `http.server`, see [ADR-0012](decisions/ADR-0012-backend-api-stdlib.md)):
+  REST endpoints for settings, scan control, item browsing, score queries; SSE for scan progress.
 - **Scan orchestrator**: enumerates media via the Synology Photos API and/or direct shared-space
   file traversal; maintains a work queue; resumable and incremental (content hash / mtime + size
   change detection).

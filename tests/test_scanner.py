@@ -125,6 +125,23 @@ def test_empty_source_scan(media_source, store):
     assert report.new_items == 0
 
 
+def test_progress_callback_called_per_analyzed_item(media_source, store):
+    media_source.set_items([make_item("a"), make_item("b")])
+    scanner = IncrementalScanner(media_source, store)
+    seen: list[str] = []
+    scanner.scan(progress=lambda item: seen.append(item.item_id))
+    assert seen == ["a", "b"]
+
+
+def test_progress_callback_not_called_for_unchanged(media_source, store):
+    media_source.set_items([make_item("a")])
+    scanner = IncrementalScanner(media_source, store)
+    scanner.scan()
+    seen: list[str] = []
+    scanner.scan(progress=lambda item: seen.append(item.item_id))
+    assert seen == []
+
+
 class TestProbeIntegration:
     def test_probe_overrides_metadata_and_persists_corruption_check(self, media_source, store):
         media_source.set_items([make_item("a")])

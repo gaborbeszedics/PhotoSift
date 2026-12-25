@@ -1,0 +1,386 @@
+"""Application layer: wires stores, scan service, and HTTP endpoints (ADR-0012).
+
+``App.handle`` is a pure request→response function; the socket adapter in
+``server.py`` is the only I/O boundary, keeping endpoint logic unit-testable.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import asdict
+from typing import Any, Protocol
+
+from ..models import MediaItem
+from ..scanner import ScanReport
+from ..storage import REVIEW_STATUSES, ScanStore
+from .auth import AuthStore
+from .export import build_csv_export
+from .http import ApiError, Request, Response
+from .router import Router
+from .settings import SettingsStore
+
+logger = logging.getLogger(__name__)
+
+#: Paths reachable without a session token.
+PUBLIC_PATHS = frozenset({"/api/health", "/api/auth/status", "/api/auth/login"})
+
+#: Sentinel returned in place of real secrets; PUT keeps the stored value when seen.
+MASKED = "__masked__"
+
+#: Settings sections accepted by ``PUT /api/settings``.
+SETTINGS_SECTIONS = ("vision", "scoring")
+
+
+class Scannable(Protocol):
+    """Minimal scanner surface used by :class:`ScanService`."""
+
+    def scan(self, progress: Callable[[MediaItem], None] | None = None) -> ScanReport: ...
+
+
+def _sse_event(event_type: str, data: Any) -> bytes:
+    return f"event: {event_type}\ndata: {json.dumps(data)}\n\n".encode()
+
+
+class ScanService:
+    """Runs scans in a background thread and publishes progress events.
+
+    Subscribers receive Server-Sent Event chunks: a status snapshot on connect,
+    then one ``item`` event per analyzed item while a scan is running, ending
+    with ``done`` or ``error``.
+    """
+
+    def __init__(self, scanner_factory: Callable[[], Scannable]) -> None:
+        self._factory = scanner_factory
+        self._lock = threading.Lock()
+        self._subscribers: list[list[dict[str, Any]]] = []
+        self.state = "idle"
+        self.last_report: dict[str, Any] | None = None
+        self.error: str | None = None
+        self._ever_started = False
+
+    def start(self) -> bool:
+        """Begin a scan in the background; returns False when one is running."""
+        with self._lock:
+            if self.state == "running":
+                return False
+            self.state = "running"
+            self.error = None
+            self._ever_started = True
+            threading.Thread(target=self._run, daemon=True).start()
+            return True
+
+    def status(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "state": self.state,
+                "last_report": self.last_report,
+                "error": self.error,
+            }
+
+    def _publish(self, event: dict[str, Any]) -> None:
+        for queue in list(self._subscribers):
+            queue.append(event)
+
+    def _run(self) -> None:
+        try:
+            scanner = self._factory()
+
+            def on_item(item: MediaItem) -> None:
+                self._publish({"type": "item", "item_id": item.item_id, "path": item.path})
+
+            report = scanner.scan(progress=on_item)
+            with self._lock:
+                self.last_report = asdict(report)
+                self.state = "done"
+            self._publish({"type": "done", "report": self.last_report})
+        except Exception as exc:  # surface any scanner failure to connected clients
+            logger.exception("scan failed")
+            with self._lock:
+                self.error = str(exc)
+                self.state = "error"
+            self._publish({"type": "error", "message": str(exc)})
+
+    def subscribe(self) -> Iterator[bytes]:
+        """SSE generator: snapshot, then live events while a scan is running."""
+        queue: list[dict[str, Any]] = []
+        with self._lock:
+            self._subscribers.append(queue)
+            ever_started = self._ever_started
+        try:
+            yield _sse_event("status", self.status())
+            if not ever_started:
+                return
+            while True:
+                while queue:
+                    event = queue.pop(0)
+                    yield _sse_event(str(event.get("type", "event")), event)
+                with self._lock:
+                    running = self.state == "running"
+                if not running:
+                    while queue:  # final drain
+                        event = queue.pop(0)
+                        yield _sse_event(str(event.get("type", "event")), event)
+                    break
+                time.sleep(0.2)
+        finally:
+            with self._lock:
+                if queue in self._subscribers:
+                    self._subscribers.remove(queue)
+
+
+class App:
+    """Wires stores + services into HTTP endpoints; ``handle`` is pure logic."""
+
+    def __init__(
+        self,
+        *,
+        scan_store: ScanStore,
+        auth_store: AuthStore,
+        settings_store: SettingsStore,
+        scanner_factory: Callable[[], Scannable],
+    ) -> None:
+        self._scan_store = scan_store
+        self._auth = auth_store
+        self._settings = settings_store
+        self.scan_service = ScanService(scanner_factory)
+        self._router = Router()
+        self._register_routes()
+
+    # -- routing ------------------------------------------------------------
+
+    def _register_routes(self) -> None:
+        add = self._router.add
+        add("GET", "/api/health", self._health)
+        add("GET", "/api/auth/status", self._auth_status)
+        add("POST", "/api/auth/setup", self._auth_setup)
+        add("POST", "/api/auth/login", self._auth_login)
+        add("POST", "/api/auth/logout", self._auth_logout)
+        add("GET", "/api/auth/me", self._auth_me)
+        add("GET", "/api/items", self._list_items)
+        add("GET", "/api/items/{item_id}", self._get_item)
+        add("PUT", "/api/items/{item_id}/review", self._set_review)
+        add("GET", "/api/stats", self._stats)
+        add("POST", "/api/scan", self._scan_start)
+        add("GET", "/api/scan/status", self._scan_status)
+        add("GET", "/api/scan/events", self._scan_events)
+        add("GET", "/api/settings", self._get_settings)
+        add("PUT", "/api/settings", self._put_settings)
+        add("GET", "/api/export", self._export)
+
+    def handle(self, request: Request) -> Response:
+        """Route one request; converts :class:`ApiError` into a JSON response."""
+        try:
+            resolved = self._router.resolve(request.method, request.path)
+            if resolved is None:
+                if self._router.path_exists(request.path):
+                    raise ApiError(405, "method not allowed")
+                raise ApiError(404, "not found")
+            handler, params = resolved
+            token = request.bearer_token()
+            authenticated = token is not None and self._auth.validate(token)
+            if not self._is_public(request.path) and not authenticated:
+                raise ApiError(401, "authentication required")
+            return handler(request, params)
+        except ApiError as exc:
+            return Response.json({"error": exc.message}, status=exc.status)
+
+    def _is_public(self, path: str) -> bool:
+        if path in PUBLIC_PATHS:
+            return True
+        # First-run setup is open until an admin account exists.
+        return path == "/api/auth/setup" and not self._auth.has_users()
+
+    # -- query helpers ---------------------------------------------------------
+
+    @staticmethod
+    def _query_int(query: dict[str, str], name: str, default: int) -> int:
+        raw = query.get(name)
+        if raw is None:
+            return default
+        try:
+            return int(raw)
+        except ValueError as exc:
+            raise ApiError(400, f"invalid {name}: expected an integer") from exc
+
+    @staticmethod
+    def _query_float(query: dict[str, str], name: str) -> float | None:
+        raw = query.get(name)
+        if raw is None:
+            return None
+        try:
+            return float(raw)
+        except ValueError as exc:
+            raise ApiError(400, f"invalid {name}: expected a number") from exc
+
+    # -- health / auth ----------------------------------------------------------
+
+    def _health(self, request: Request, params: dict[str, str]) -> Response:
+        return Response.json({"status": "ok"})
+
+    def _auth_status(self, request: Request, params: dict[str, str]) -> Response:
+        token = request.bearer_token()
+        authenticated = token is not None and self._auth.validate(token)
+        return Response.json({"configured": self._auth.has_users(), "authenticated": authenticated})
+
+    def _auth_setup(self, request: Request, params: dict[str, str]) -> Response:
+        if self._auth.has_users():
+            raise ApiError(409, "setup already completed")
+        username, password = self._credentials(request.json())
+        try:
+            self._auth.setup(username, password)
+        except ValueError as exc:
+            raise ApiError(400, str(exc)) from exc
+        token = self._auth.login(username, password)
+        return Response.json({"token": token}, status=201)
+
+    def _auth_login(self, request: Request, params: dict[str, str]) -> Response:
+        username, password = self._credentials(request.json())
+        token = self._auth.login(username, password)
+        if token is None:
+            raise ApiError(401, "invalid credentials")
+        return Response.json({"token": token})
+
+    def _auth_logout(self, request: Request, params: dict[str, str]) -> Response:
+        token = request.bearer_token()
+        if token:
+            self._auth.logout(token)
+        return Response.json({"ok": True})
+
+    def _auth_me(self, request: Request, params: dict[str, str]) -> Response:
+        token = request.bearer_token()
+        username = self._auth.username_for(token) if token else None
+        return Response.json({"username": username})
+
+    @staticmethod
+    def _credentials(body: Any) -> tuple[str, str]:
+        if not isinstance(body, dict):
+            raise ApiError(400, "payload must be a JSON object")
+        username = body.get("username")
+        password = body.get("password")
+        if not isinstance(username, str) or not isinstance(password, str):
+            raise ApiError(400, "username and password are required strings")
+        return username, password
+
+    # -- items --------------------------------------------------------------------
+
+    def _list_items(self, request: Request, params: dict[str, str]) -> Response:
+        query = request.query
+        limit = max(1, min(self._query_int(query, "limit", 50), 500))
+        offset = max(0, self._query_int(query, "offset", 0))
+        category = query.get("category")
+        review_status = query.get("review_status")
+        search = query.get("q")
+        min_score = self._query_float(query, "min_score")
+        max_score = self._query_float(query, "max_score")
+        rows = self._scan_store.list_items(
+            category=category,
+            min_score=min_score,
+            max_score=max_score,
+            review_status=review_status,
+            search=search,
+            limit=limit,
+            offset=offset,
+        )
+        total = self._scan_store.count_items(
+            category=category,
+            min_score=min_score,
+            max_score=max_score,
+            review_status=review_status,
+            search=search,
+        )
+        return Response.json(
+            {
+                "items": [dict(row) for row in rows],
+                "total": total,
+                "limit": limit,
+                "offset": offset,
+            }
+        )
+
+    def _get_item(self, request: Request, params: dict[str, str]) -> Response:
+        detail = self._scan_store.get_item_detail(params["item_id"])
+        if detail is None:
+            raise ApiError(404, "item not found")
+        return Response.json(detail)
+
+    def _set_review(self, request: Request, params: dict[str, str]) -> Response:
+        item_id = params["item_id"]
+        if self._scan_store.get_fingerprint(item_id) is None:
+            raise ApiError(404, "item not found")
+        body = request.json()
+        if not isinstance(body, dict):
+            raise ApiError(400, "payload must be a JSON object")
+        status = body.get("status")
+        if not isinstance(status, str) or status not in REVIEW_STATUSES:
+            raise ApiError(400, f"status must be one of {list(REVIEW_STATUSES)}")
+        self._scan_store.set_review_status(item_id, status)
+        return Response.json({"ok": True, "item_id": item_id, "review_status": status})
+
+    # -- stats / scan ---------------------------------------------------------------
+
+    def _stats(self, request: Request, params: dict[str, str]) -> Response:
+        return Response.json(
+            {
+                "by_category": self._scan_store.count_by_category(),
+                "total_items": self._scan_store.count_items(),
+                "scan": self.scan_service.status(),
+            }
+        )
+
+    def _scan_start(self, request: Request, params: dict[str, str]) -> Response:
+        if not self.scan_service.start():
+            raise ApiError(409, "a scan is already running")
+        return Response.json({"started": True}, status=202)
+
+    def _scan_status(self, request: Request, params: dict[str, str]) -> Response:
+        return Response.json(self.scan_service.status())
+
+    def _scan_events(self, request: Request, params: dict[str, str]) -> Response:
+        return Response.sse(self.scan_service.subscribe())
+
+    # -- settings ---------------------------------------------------------------------
+
+    def _masked_settings(self) -> dict[str, Any]:
+        data = self._settings.all()
+        vision = data.get("vision")
+        if isinstance(vision, dict) and vision.get("api_key"):
+            data["vision"] = {**vision, "api_key": MASKED}
+        return data
+
+    def _get_settings(self, request: Request, params: dict[str, str]) -> Response:
+        return Response.json({"settings": self._masked_settings()})
+
+    def _put_settings(self, request: Request, params: dict[str, str]) -> Response:
+        body = request.json()
+        if not isinstance(body, dict):
+            raise ApiError(400, "settings payload must be a JSON object")
+        for section, value in body.items():
+            if section not in SETTINGS_SECTIONS:
+                raise ApiError(400, f"unknown settings section: {section}")
+            if not isinstance(value, dict):
+                raise ApiError(400, f"settings section {section!r} must be a JSON object")
+            if section == "vision" and value.get("api_key") == MASKED:
+                # Client echoed the mask: keep the stored secret untouched.
+                existing = self._settings.get("vision", {})
+                value = {key: item for key, item in value.items() if key != "api_key"}
+                if isinstance(existing, dict) and existing.get("api_key"):
+                    value["api_key"] = existing["api_key"]
+            self._settings.set(section, value)
+        return Response.json({"settings": self._masked_settings()})
+
+    # -- export ------------------------------------------------------------------------
+
+    def _export(self, request: Request, params: dict[str, str]) -> Response:
+        category = request.query.get("category")
+        rows = self._scan_store.list_items(category=category, limit=100_000)
+        csv_text = build_csv_export(rows)
+        filename = f"spmanager-export-{time.strftime('%Y%m%d')}.csv"
+        return Response.text(
+            csv_text,
+            content_type="text/csv; charset=utf-8",
+            extra_headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )

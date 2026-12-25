@@ -52,9 +52,29 @@ Phased delivery plan. Each phase ends with verifiable artifacts; open questions
 
 ## Phase 3 — Web UI
 
+Delivered in three committed sub-steps: **3a backend API → 3b frontend → 3c i18n/auth/E2E**.
+
+### 3a — Backend API ✅
+
+- [x] Stdlib HTTP API layer (`spmanager.api`, ADR-0012): pure request→response `App` logic
+      behind a thin `ThreadingHTTPServer` adapter; path router with `{param}` support.
+- [x] REST endpoints: items (filter/paginate/search), item detail, review workflow, stats,
+      scan control, settings (with API-key masking), CSV export (Q19).
+- [x] Local auth v1 (ADR-0010): first-run setup, PBKDF2 password hashing, session tokens.
+- [x] Scan service: background-thread scans with SSE live progress (`/api/scan/events`).
+- [x] Thread-safe SQLite access (`spmanager.db.LockedConnection`) shared by API + scan worker.
+- [x] Storage additions: review status (with migration), list/count/detail/stats queries.
+- **Exit criteria:** endpoint suite green over real sockets; 270 tests, 94% coverage.
+
+### 3b — Frontend
+
 - React/Vite/TS/MUI SPA: dashboard, item browser, detail view with score explanation, review
   workflow, settings (Q10, Q11, Q14, Q19).
-- Scan control + live progress (WebSocket/SSE).
+
+### 3c — i18n, auth UI, E2E
+
+- EN + HU message catalogs at launch; login/setup screens; Playwright E2E (ADR-0006).
+
 - **Exit criteria:** full user journey usable in a browser: configure → scan → review → export.
 
 ## Phase 4 — SPK packaging
