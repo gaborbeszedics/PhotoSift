@@ -174,6 +174,12 @@ export type MessageKey = keyof typeof en;
 
 const catalogs: Record<string, Readonly<Record<MessageKey, string>>> = { en, hu };
 
+/** Locales offered in the language menu; extend here when adding languages. */
+export const LOCALES: ReadonlyArray<{ code: string; label: string }> = [
+  { code: "en", label: "English" },
+  { code: "hu", label: "Magyar" },
+];
+
 interface I18nValue {
   locale: string;
   setLocale: (locale: string) => void;

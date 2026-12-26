@@ -34,13 +34,15 @@ test("first-run setup lands on the dashboard with seeded stats", async ({ page }
   await expect(keepCard).toContainText("2");
 });
 
-test("language switcher toggles between English and Hungarian", async ({ page }) => {
+test("language menu switches between English and Hungarian", async ({ page }) => {
   await signIn(page);
-  const toggle = page.getByLabel("toggle language");
-  await toggle.click();
+  const menuButton = page.getByLabel("language menu");
+  await menuButton.click();
+  await page.getByRole("menuitem", { name: "Magyar" }).click();
   await expect(page.getByRole("tab", { name: "Áttekintés" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Kijelentkezés" })).toBeVisible();
-  await toggle.click();
+  await menuButton.click();
+  await page.getByRole("menuitem", { name: "English" }).click();
   await expect(page.getByRole("tab", { name: "Dashboard" })).toBeVisible();
 });
 

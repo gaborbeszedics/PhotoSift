@@ -4,16 +4,20 @@ import {
   Button,
   Container,
   IconButton,
+  ListItemIcon,
+  ListItemText,
+  Menu,
+  MenuItem,
   Tab,
   Tabs,
   Toolbar,
-  Tooltip,
   Typography,
 } from "@mui/material";
 import TranslateIcon from "@mui/icons-material/Translate";
-import type { ReactNode } from "react";
+import CheckIcon from "@mui/icons-material/Check";
+import { useState, type ReactNode } from "react";
 
-import { useI18n } from "../i18n";
+import { LOCALES, useI18n } from "../i18n";
 
 export type ViewName = "dashboard" | "browser" | "item" | "settings";
 
@@ -31,6 +35,7 @@ export default function Layout({
   children,
 }: LayoutProps) {
   const { t, locale, setLocale } = useI18n();
+  const [langAnchor, setLangAnchor] = useState<HTMLElement | null>(null);
   const tabIndex =
     activeView === "settings" ? 2 : activeView === "browser" || activeView === "item" ? 1 : 0;
 
@@ -52,15 +57,34 @@ export default function Layout({
           <Typography variant="h6" sx={{ flexGrow: 1 }} noWrap>
             {t("appTitle")}
           </Typography>
-          <Tooltip title={locale === "hu" ? "English" : "Magyar"}>
-            <IconButton
-              color="inherit"
-              aria-label="toggle language"
-              onClick={() => setLocale(locale === "hu" ? "en" : "hu")}
-            >
-              <TranslateIcon />
-            </IconButton>
-          </Tooltip>
+          <IconButton
+            color="inherit"
+            aria-label="language menu"
+            onClick={(event) => setLangAnchor(event.currentTarget)}
+          >
+            <TranslateIcon />
+          </IconButton>
+          <Menu
+            anchorEl={langAnchor}
+            open={langAnchor !== null}
+            onClose={() => setLangAnchor(null)}
+          >
+            {LOCALES.map(({ code, label }) => (
+              <MenuItem
+                key={code}
+                selected={locale === code}
+                onClick={() => {
+                  setLocale(code);
+                  setLangAnchor(null);
+                }}
+              >
+                <ListItemIcon sx={{ minWidth: 32 }}>
+                  {locale === code ? <CheckIcon fontSize="small" /> : null}
+                </ListItemIcon>
+                <ListItemText>{label}</ListItemText>
+              </MenuItem>
+            ))}
+          </Menu>
           <Button color="inherit" size="small" onClick={onLogout}>
             {t("logout")}
           </Button>
