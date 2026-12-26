@@ -98,7 +98,8 @@ test("DSM connection settings save shows a confirmation", async ({ page }) => {
     .locator("xpath=ancestor::div[contains(@class,'MuiPaper')]");
   await dsmCard.getByLabel("NAS host or address").fill("192.168.55.99");
   await dsmCard.getByLabel("Account").fill("photosift-svc");
-  await dsmCard.getByLabel("Password").fill("secret-password");
+  // The visibility toggle button shares the "Password" label, so target the input.
+  await dsmCard.getByRole("textbox", { name: "Password" }).fill("secret-password");
   await dsmCard.getByLabel("Photos folder ID").fill("album-42");
   await dsmCard.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Settings saved.")).toBeVisible({ timeout: 10_000 });
@@ -117,7 +118,7 @@ test("DSM connection test reports failures inline", async ({ page }) => {
     .locator("xpath=ancestor::div[contains(@class,'MuiPaper')]");
   await dsmCard.getByLabel("NAS host or address").fill("127.0.0.1");
   await dsmCard.getByLabel("Account").fill("nobody");
-  await dsmCard.getByLabel("Password").fill("wrong");
+  await dsmCard.getByRole("textbox", { name: "Password" }).fill("wrong");
   await dsmCard.getByLabel("Photos folder ID").fill("photos");
   await dsmCard.getByRole("button", { name: "Test connection" }).click();
   // The demo backend cannot reach a real NAS: an error alert must appear.
