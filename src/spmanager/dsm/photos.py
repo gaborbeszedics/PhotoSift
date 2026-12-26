@@ -40,8 +40,10 @@ def _classify(path: str) -> MediaType | None:
 def normalize_folder_path(folder_id: str) -> str:
     """Normalize a user-entered folder to an absolute FileStation path.
 
-    ``photos`` maps to the default Synology Photos shared folder ``/photo``;
-    anything else is used as given, with a leading slash added when missing.
+    The default Synology Photos shared folder is ``photo`` (no "s"); the
+    common ``photos`` spelling is accepted as an alias. Both map to
+    ``/photo``; anything else is used as given, with a leading slash added
+    when missing.
     """
     value = folder_id.strip()
     if value in ("photos", "photo"):

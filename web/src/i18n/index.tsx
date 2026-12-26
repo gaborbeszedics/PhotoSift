@@ -72,7 +72,7 @@ export const en = {
   dsmPassword: "Password",
   dsmFolderId: "Photos folder ID",
   dsmFolderIdHelp:
-    "Shared folder name, e.g. \"photos\" (the default Synology Photos library) or any other share.",
+    "Shared folder name, e.g. \"photo\" (the default Synology Photos library) or any other share.",
   dsmPort: "DSM port (optional)",
   dsmHttps: "Use HTTPS",
   dsmTest: "Test connection",
@@ -163,7 +163,7 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   dsmPassword: "Jelszó",
   dsmFolderId: "Photos mappaazonosító",
   dsmFolderIdHelp:
-    "Megosztott mappa neve, pl. \"photos\" (az alapértelmezett Synology Photos könyvtár) vagy bármilyen másik megosztás.",
+    "Megosztott mappa neve, pl. \"photo\" (az alapértelmezett Synology Photos könyvtár) vagy bármilyen másik megosztás.",
   dsmPort: "DSM port (opcionális)",
   dsmHttps: "HTTPS használata",
   dsmTest: "Kapcsolat tesztelése",

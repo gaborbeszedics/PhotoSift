@@ -85,9 +85,10 @@ Open `http://NAS_IP:8715` in a browser. First launch asks you to create the
 admin account, then configure everything in **Settings**:
 
 - **Synology Photos connection** — NAS host, account, password, and the Photos
-  folder ID (the album/shared-folder id from the Synology Photos URL). Saved
-  settings take effect on the next scan without restarting the service. The
-  password is stored masked and never returned to the browser.
+  folder ID (the shared-folder name; the default Synology Photos library is
+  `photo` — no "s"). Saved settings take effect on the next scan without
+  restarting the service. The password is stored masked and never returned to
+  the browser.
 - **Vision endpoint** — base URL, optional API key, and model name of your
   OpenAI-compatible vision server.
 - **Scoring** — keep/review thresholds and the semantic weight.
