@@ -3,13 +3,13 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "synology-photos-manager"
+name = "photosift"
 version = "0.1.0"
 description = "AI-powered media quality analysis and organization add-on for Synology Photos"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
-authors = [{ name = "SynologyPhotosManager contributors" }]
+authors = [{ name = "PhotoSift contributors" }]
 dependencies = []
 
 [project.optional-dependencies]

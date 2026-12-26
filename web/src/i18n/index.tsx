@@ -15,7 +15,7 @@ import {
 export const LOCALE_STORAGE_KEY = "spmanager.locale";
 
 export const en = {
-  appTitle: "Synology Photos Manager",
+  appTitle: "PhotoSift",
   navDashboard: "Dashboard",
   navBrowser: "Browse",
   navSettings: "Settings",
@@ -86,7 +86,7 @@ export const en = {
 } as const;
 
 export const hu: Readonly<Record<keyof typeof en, string>> = {
-  appTitle: "Synology Photos Manager",
+  appTitle: "PhotoSift",
   navDashboard: "Áttekintés",
   navBrowser: "Böngészés",
   navSettings: "Beállítások",

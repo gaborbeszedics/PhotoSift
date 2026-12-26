@@ -1,4 +1,4 @@
-/** Typed fetch wrapper for the SynologyPhotosManager backend API. */
+/** Typed fetch wrapper for the PhotoSift backend API. */
 
 import type {
   ItemDetail,

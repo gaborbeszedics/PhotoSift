@@ -2,13 +2,13 @@
 
 ## Overview
 
-SynologyPhotosManager is a single Synology package (SPK) that runs a Python backend service and a
+PhotoSift is a single Synology package (SPK) that runs a Python backend service and a
 React single-page web UI on the NAS, plus a thin adapter layer for external AI vision inference.
 
 ```mermaid
 flowchart TB
     subgraph NAS [Synology NAS — DSM 7.x]
-        subgraph PKG [SynologyPhotosManager package]
+        subgraph PKG [PhotoSift package]
             WEB[Web UI — React SPA]
             API[Backend API — Python stdlib]
             SCAN[Scan orchestrator\nfull + incremental]

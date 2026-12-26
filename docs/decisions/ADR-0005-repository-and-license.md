@@ -10,8 +10,17 @@ SynoCommunity-adjacent tooling is predominantly MIT/BSD-licensed.
 
 ## Decision
 
-- Repository name: **SynologyPhotosManager** (public).
+- Repository name: **PhotoSift** (public; renamed from SynologyPhotosManager on 2026-12-26 —
+  see the rename note below).
 - License: **MIT**.
+
+## Rename note (2026-12-26)
+
+The repository was renamed from **SynologyPhotosManager** to **PhotoSift**. The original name
+overstated the package's role: PhotoSift never moves, renames, or deletes media — it scores and
+flags items for human review. "Sift" captures the actual behavior (filtering a library down to
+what is worth keeping) while staying short and package-friendly. The Python module name
+(`spmanager`) and internal identifiers are unchanged.
 
 ## Consequences
 

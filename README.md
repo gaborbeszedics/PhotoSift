@@ -1,13 +1,13 @@
-# SynologyPhotosManager
+# PhotoSift
 
-[![CI](https://github.com/gaborbeszedics/SynologyPhotosManager/actions/workflows/ci.yml/badge.svg)](https://github.com/gaborbeszedics/SynologyPhotosManager/actions/workflows/ci.yml)
+[![CI](https://github.com/gaborbeszedics/PhotoSift/actions/workflows/ci.yml/badge.svg)](https://github.com/gaborbeszedics/PhotoSift/actions/workflows/ci.yml)
 
 **AI-powered media quality analysis and organization add-on for Synology Photos.**
 
 > **Status:** 🚧 Early development. The analysis core, AI semantic layer, and web UI are implemented;
 > SPK packaging for Synology NAS is next — see [docs/06-roadmap.md](docs/06-roadmap.md).
 
-SynologyPhotosManager is a Synology NAS package that inspects the photos and videos stored in
+PhotoSift is a Synology NAS package that inspects the photos and videos stored in
 Synology Photos shared spaces, scores them for technical and semantic quality, and helps you find
 media that is only consuming storage — blurry shots, black frames, accidental short videos,
 duplicates, and other low-value files.
@@ -35,7 +35,7 @@ library stays where it is, and the package provides analysis, scoring, and revie
 ```mermaid
 flowchart LR
     subgraph NAS [Synology NAS — DSM 7.x]
-        SPK[SynologyPhotosManager package]
+        SPK[PhotoSift package]
         API[Synology Photos API / shared space files]
         DB[(SQLite analysis database)]
         UI[Web UI — React SPA]
@@ -99,7 +99,7 @@ browse + item detail, review workflow, settings save, and CSV export (see
 
 ## Support
 
-SynologyPhotosManager is developed in free time and distributed under the MIT license.
+PhotoSift is developed in free time and distributed under the MIT license.
 If the project saves you storage-cleanup time, you can support its development through
 [GitHub Sponsors](https://github.com/sponsors/gaborbeszedics) — every contribution helps
 with hosting, testing hardware, and further development.
