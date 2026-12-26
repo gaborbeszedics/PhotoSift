@@ -305,7 +305,23 @@ HOOK_SCRIPTS = {
         'chown -R sc-photosift "${PKG_VAR}" 2>/dev/null || true\n'
         "exit 0\n"
     ),
-    "preuninst": "#!/bin/sh\nexit 0\n",
+    "preuninst": (
+        "#!/bin/sh\n"
+        "# On uninstall, optionally back up the package data directory before DSM\n"
+        "# removes it. The ``wizard_keep_data`` variable comes from the checkbox in\n"
+        "# WIZARD_UIFILES/uninstall_uifile (DSM exports wizard keys as env vars).\n"
+        'PKG_VAR="${SYNOPKG_PKGVAR:-/var/packages/photosift/var}"\n'
+        'BACKUP_ROOT="/volume1/@appdata/photosift-backup"\n'
+        'if [ "${SYNOPKG_PKG_STATUS}" = "UNINSTALL" ] && [ "${wizard_keep_data}" = "true" ]; then\n'
+        '    STAMP="$(date +%Y%m%d-%H%M%S)"\n'
+        '    DEST="${BACKUP_ROOT}/photosift-${STAMP}"\n'
+        '    mkdir -p "${DEST}" \\\n'
+        '        && cp -a "${PKG_VAR}/." "${DEST}/" \\\n'
+        '        && echo "PhotoSift data backed up to ${DEST}" \\\n'
+        '        || echo "WARNING: PhotoSift data backup failed; data will be removed"'
+        "fi\n"
+        "exit 0\n"
+    ),
     "postuninst": "#!/bin/sh\nexit 0\n",
     "preupgrade": "#!/bin/sh\nexit 0\n",
     "postupgrade": "#!/bin/sh\nexit 0\n",

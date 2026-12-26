@@ -1,6 +1,6 @@
 SPK_NAME = photosift
 SPK_VERS = 0.1.0
-SPK_REV = 1
+SPK_REV = 2
 SPK_ICON = src/photosift.png
 
 # Pure-Python package (stdlib only, ADR-0012): one universal SPK for every
@@ -14,7 +14,7 @@ SPK_DEPENDS = "python314 ffmpeg7"
 MAINTAINER = gaborbeszedics
 DESCRIPTION = PhotoSift inspects Synology Photos media, scores it with technical checks and an optional LAN vision model, and provides a web UI to review and export low-value files. Read-only by design: it never modifies, moves, or deletes user media.
 DISPLAY_NAME = PhotoSift
-CHANGELOG = "Initial release."
+CHANGELOG = "DSM connection settings in the UI, service log viewer, configurable DSM port."
 
 HOMEPAGE = https://github.com/gaborbeszedics/PhotoSift
 LICENSE = MIT

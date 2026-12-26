@@ -1,0 +1,14 @@
+[{
+    "step_title": "PhotoSift",
+    "items": [{
+        "desc": "Choose what happens to your PhotoSift data (scan results, settings, admin account) when the package is removed.<br><br>If you keep the data, it is copied to <b>/volume1/@appdata/photosift-backup/</b> before removal and can be restored by reinstalling the package."
+    }, {
+        "type": "singleselect",
+        "desc": "Keep my PhotoSift data?",
+        "subitems": [{
+            "key": "wizard_keep_data",
+            "desc": "Keep data (settings, scan results) for a possible reinstall",
+            "defaultValue": true
+        }]
+    }]
+}]

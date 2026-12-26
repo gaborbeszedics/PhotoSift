@@ -258,3 +258,21 @@ def test_start_stop_status_script_contract() -> None:
     assert "python314" in script
     # purge = complete uninstall: removes the whole var directory.
     assert 'rm -rf "${PKG_VAR}"' in script
+
+
+def test_preuninst_backs_up_data_when_wizard_says_keep() -> None:
+    """The uninstall wizard checkbox drives an optional data backup (DSM
+    exports ``wizard_*`` keys as environment variables to preuninst)."""
+    script = build_spk.HOOK_SCRIPTS["preuninst"]
+    assert script.startswith("#!/bin/sh")
+    assert "wizard_keep_data" in script
+    assert "photosift-backup" in script
+    # Only on real uninstall, never during an upgrade.
+    assert "UNINSTALL" in script
+    # A failed backup must not abort the uninstall.
+    assert script.rstrip().endswith("exit 0")
+
+
+def test_uninstall_wizard_ships_keep_data_checkbox() -> None:
+    wizard = (build_spk.WIZARD_DIR / "uninstall_uifile").read_text(encoding="utf-8")
+    assert "wizard_keep_data" in wizard

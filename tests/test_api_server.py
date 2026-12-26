@@ -285,3 +285,19 @@ def test_without_web_dir_api_only(tmp_path: Path):
     scan_store.close()
     auth_store.close()
     settings_store.close()
+
+
+def test_handle_error_swallows_client_disconnects():
+    """Browser preconnect/keep-alive resets must not spam the service log."""
+    from spmanager.api.server import _RequestHandler
+
+    handler = _RequestHandler.__new__(_RequestHandler)
+    try:
+        raise ConnectionResetError("reset by peer")
+    except ConnectionResetError:
+        handler.handle_error(None, ("127.0.0.1", 1234))  # must not raise or log
+
+    try:
+        raise BrokenPipeError("pipe gone")
+    except BrokenPipeError:
+        handler.handle_error(None, ("127.0.0.1", 1234))  # must not raise or log

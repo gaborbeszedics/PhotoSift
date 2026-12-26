@@ -127,11 +127,15 @@ Useful paths on the NAS (SSH):
 - **Upgrade**: build a new SPK with a bumped `SPK_REV`, then Package Center →
   PhotoSift → the update prompt, or `sudo synopkg create` again. The data
   directory under `var/` survives upgrades.
-- **Cautious uninstall** (default): Package Center → PhotoSift → Uninstall.
-  DSM removes the program files but keeps `/var/packages/photosift/var`, so
-  the admin account, settings, and scan database survive a reinstall.
-- **Complete uninstall** (clean slate for testing): after the Package Center
-  uninstall, purge all package state over SSH:
+- **Uninstall with a choice**: DSM shows an uninstall wizard step with a
+  **"Keep my PhotoSift data?"** checkbox (default: on). When kept, the
+  `preuninst` hook copies the whole package data directory to
+  `/volume1/@appdata/photosift-backup/photosift-<timestamp>/` before DSM
+  removes the package; reinstalling and copying it back restores settings,
+  the admin account, and scan results. Note: DSM itself always deletes
+  `/var/packages/photosift/` on uninstall — the backup is what preserves data.
+- **Complete wipe**: untick the checkbox in the uninstall wizard (or run the
+  purge action below afterwards) to remove everything with no backup.
 
   ```bash
   sudo /var/packages/photosift/scripts/start-stop-status purge

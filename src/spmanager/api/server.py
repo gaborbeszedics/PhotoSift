@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import logging
 import mimetypes
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 from urllib.parse import unquote, urlsplit
 
 from .app import App
@@ -136,6 +137,18 @@ class _RequestHandler(BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args: object) -> None:
         logger.debug("%s - %s", self.address_string(), format % args)
+
+    def handle_error(self, request: Any, client_address: Any) -> None:  # noqa: ARG002
+        """Swallow client disconnect noise; browsers routinely reset idle
+        sockets (preconnect/keep-alive), which would otherwise spam the log
+        with full tracebacks on every shutdown or navigation."""
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionResetError, BrokenPipeError)):
+            logger.debug("client %s disconnected before responding", client_address)
+            return
+        # socketserver.BaseRequestHandler.handle_error exists at runtime but is
+        # not exposed through the http.server stubs.
+        super().handle_error(request, client_address)  # type: ignore[misc]
 
 
 class AppServer:
