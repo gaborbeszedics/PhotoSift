@@ -1,0 +1,5 @@
+# Shell scripts and Makefiles must keep LF endings even on Windows checkouts
+# (spksrc builds run in Linux Docker containers).
+*.sh text eol=lf
+Makefile text eol=lf
+src/wizard/* text eol=lf
