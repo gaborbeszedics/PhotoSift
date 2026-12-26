@@ -1,0 +1,97 @@
+# Manual installation on a test NAS (local builds)
+
+This guide explains how to install a **locally built** PhotoSift SPK on your own
+Synology NAS for testing. It is *not* the official SynoCommunity installation
+path — that arrives with the Phase 5 packaging work. The package produced here
+is unsigned, so DSM will show a trust warning; this is expected and safe to
+accept for your own test device.
+
+## 1. Prerequisites on the NAS
+
+PhotoSift depends on two SynoCommunity packages:
+
+| Package | Why |
+| --- | --- |
+| `python314` | Python runtime (the payload is pure Python) |
+| `ffmpeg7` | Technical media probing (`ffprobe`) |
+
+Install them first:
+
+1. Add the SynoCommunity repository in **Package Center → Settings → Package
+   Sources** (`https://packages.synocommunity.com`).
+2. Install **Python 3.14** and **FFmpeg 7** from Package Center.
+
+> The SPK declares these as dependencies, so Package Center will offer to
+> install them automatically — but installing them beforehand makes the first
+> manual install smoother.
+
+## 2. Build the SPK
+
+On a development machine with the repo checked out:
+
+```bash
+# 1. Build the web UI (required — the SPK embeds web/dist)
+cd web && npm ci && npm run build && cd ..
+
+# 2. Assemble the SPK
+python tools/build_spk.py
+# → dist/photosift_0.1.0-1.spk
+```
+
+The builder reads version metadata from `spk/photosift/Makefile`, so bumping
+`SPK_VERS`/`SPK_REV` there is enough to produce a new file name.
+
+## 3. Install via Package Center (recommended)
+
+1. Copy `dist/photosift_0.1.0-1.spk` to your computer (or share folder).
+2. Open **Package Center → Manual Install** (the gear/menu button).
+3. Select the `.spk` file and confirm.
+4. DSM shows a warning that the publisher is not verified — click
+   **Install anyway** / **Continue**. This always appears for community-built
+   packages on DSM 7.x.
+5. The install wizard shows a short info page; finish it.
+6. PhotoSift starts automatically and listens on **port 8715**.
+
+## 4. Install via SSH (fallback)
+
+If Package Center refuses the file, use the Synology package tool directly:
+
+```bash
+ssh admin@NAS_IP
+# upload the spk first, e.g. with scp:
+#   scp dist/photosift_0.1.0-1.spk admin@NAS_IP:/tmp/
+sudo synopkg create /tmp/photosift_0.1.0-1.spk
+```
+
+## 5. Use the app
+
+Open `http://NAS_IP:8715` in a browser. First launch asks you to create the
+admin account, then you can point it at your Synology Photos library in
+**Settings**.
+
+Useful paths on the NAS (SSH):
+
+| What | Path |
+| --- | --- |
+| Service log | `/var/packages/photosift/var/photosift.log` |
+| Data (SQLite stores) | `/var/packages/photosift/var/data/` |
+| Installed files | `/var/packages/photosift/target/share/photosift/` |
+| Service control | `/var/packages/photosift/scripts/start-stop-status {start\|stop\|status}` |
+
+## 6. Upgrade / uninstall
+
+- **Upgrade**: build a new SPK with a bumped `SPK_REV`, then Package Center →
+  PhotoSift → the update prompt, or `sudo synopkg create` again. The data
+  directory under `var/` survives upgrades.
+- **Uninstall**: Package Center → PhotoSift → Uninstall. Remove
+  `/var/packages/photosift/var` manually afterwards if you also want the
+  database gone.
+
+## Troubleshooting
+
+- **"Invalid package" / checksum error** — the `.spk` was corrupted in
+  transfer; re-copy it in binary mode.
+- **Service starts but port 8715 is closed** — check the log file above; most
+  often `python314` or `ffmpeg7` is missing.
+- **Wizard never appears** — the local test build ships a minimal wizard; if
+  DSM skips it, that is fine, the package still installs.

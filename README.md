@@ -4,8 +4,10 @@
 
 **AI-powered media quality analysis and organization add-on for Synology Photos.**
 
-> **Status:** 🚧 Early development. The analysis core, AI semantic layer, and web UI are implemented;
-> SPK packaging for Synology NAS is next — see [docs/06-roadmap.md](docs/06-roadmap.md).
+> **Status:** 🚧 Early development. The analysis core, AI semantic layer, web UI, and a local
+> test SPK build are implemented; official SynoCommunity packaging is next —
+> see [docs/06-roadmap.md](docs/06-roadmap.md) and the
+> [manual install guide](docs/manual-install.md).
 
 PhotoSift is a Synology NAS package that inspects the photos and videos stored in
 Synology Photos shared spaces, scores them for technical and semantic quality, and helps you find
@@ -65,6 +67,7 @@ Full details: [docs/02-architecture.md](docs/02-architecture.md).
 | [docs/04-scoring-system.md](docs/04-scoring-system.md) | Scoring model draft |
 | [docs/05-open-questions.md](docs/05-open-questions.md) | Open questions register |
 | [docs/06-roadmap.md](docs/06-roadmap.md) | Phased delivery plan |
+| [docs/manual-install.md](docs/manual-install.md) | Installing a locally built SPK on a test NAS |
 | [docs/decisions/](docs/decisions/) | Architecture decision records (ADRs) |
 
 ## Related work

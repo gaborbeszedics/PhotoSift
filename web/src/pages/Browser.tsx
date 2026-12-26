@@ -111,8 +111,8 @@ export default function Browser({ client, onOpenItem }: BrowserProps) {
         </TextField>
       </Box>
 
-      <Paper>
-        <Table size="small">
+      <Paper sx={{ overflowX: "auto" }}>
+        <Table size="small" sx={{ minWidth: 640 }}>
           <TableHead>
             <TableRow>
               <TableCell>{t("columnPath")}</TableCell>

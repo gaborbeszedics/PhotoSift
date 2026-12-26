@@ -1,0 +1,346 @@
+"""Build a locally-installable PhotoSift SPK for testing on a DSM NAS.
+
+This is **not** the official SynoCommunity build (that runs inside the spksrc
+Docker toolchain, Phase 5). It assembles the same SPK container format by hand
+so the package can be installed via *Package Center → Manual Install* (or
+``synopkg create``) on a test NAS.
+
+SPK container layout (matches spksrc ``mk/spksrc.spk.mk``):
+
+    photosift.spk            plain tar (no compression)
+    ├── INFO                 key="value" package metadata (+ package.tgz md5)
+    ├── package.tgz          gzip tar of the payload → /var/packages/photosift/target
+    │   └── share/photosift/{spmanager,web}/...
+    ├── scripts/             start-stop-status + install hooks (mode 755)
+    ├── PACKAGE_ICON.PNG     small icon
+    ├── PACKAGE_ICON_256.PNG large icon
+    ├── WIZARD_UIFILES/      install/upgrade wizard text
+    └── LICENSE
+
+Usage:
+    python tools/build_spk.py [--out dist/photosift.spk]
+
+Requires ``web/dist`` to exist (run ``npm run build`` in ``web/`` first).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import re
+import shutil
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SPK_DIR = REPO_ROOT / "spk" / "photosift"
+MAKEFILE = SPK_DIR / "Makefile"
+SRC_PKG = REPO_ROOT / "src" / "spmanager"
+WEB_DIST = REPO_ROOT / "web" / "dist"
+WIZARD_DIR = SPK_DIR / "src" / "wizard"
+ICON = SPK_DIR / "src" / "photosift.png"
+LICENSE_FILE = REPO_ROOT / "LICENSE"
+
+#: Minimum DSM for this package. Pure-Python payload, so any DSM 7.x works;
+#: 7.0-40000 is the most permissive value spksrc uses for noarch builds.
+OS_MIN_VER = "7.0-40000"
+
+_VAR_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$")
+_REF_RE = re.compile(r"\$\(([A-Za-z_][A-Za-z0-9_]*)\)")
+
+
+def _strip_quotes(value: str) -> str:
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        return value[1:-1]
+    return value
+
+
+def load_meta(makefile_path: Path = MAKEFILE) -> dict[str, str]:
+    """Parse the SPK Makefile into a metadata dict (resolves ``$(VAR)`` refs)."""
+    raw: dict[str, str] = {}
+    for line in makefile_path.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        match = _VAR_RE.match(line)
+        if match:
+            raw[match.group(1)] = _strip_quotes(match.group(2))
+
+    def resolve(value: str, depth: int = 0) -> str:
+        if depth > 5:
+            return value
+
+        def sub(m: re.Match[str]) -> str:
+            return resolve(raw.get(m.group(1), ""), depth + 1)
+
+        return _REF_RE.sub(sub, value)
+
+    meta = {key: resolve(value) for key, value in raw.items()}
+    required = ("SPK_NAME", "SPK_VERS", "SPK_REV", "DESCRIPTION", "DISPLAY_NAME")
+    missing = [key for key in required if not meta.get(key)]
+    if missing:
+        raise ValueError(f"Makefile is missing required variables: {', '.join(missing)}")
+    return meta
+
+
+def _add_tree(tar: tarfile.TarFile, root: Path, arc_prefix: str) -> None:
+    """Add every file under ``root`` to the open tar, preserving relative paths."""
+    for path in sorted(root.rglob("*")):
+        if "__pycache__" in path.parts or path.name.endswith((".pyc", ".pyo")):
+            continue
+        arcname = f"{arc_prefix}/{path.relative_to(root).as_posix()}"
+        if path.is_dir():
+            info = tarfile.TarInfo(arcname)
+            info.type = tarfile.DIRTYPE
+            info.mode = 0o755
+            tar.addfile(info)
+        else:
+            tar.add(path, arcname=arcname, filter=_tar_filter)
+
+
+def _tar_filter(tarinfo: tarfile.TarInfo) -> tarfile.TarInfo:
+    tarinfo.uid = 0
+    tarinfo.gid = 0
+    tarinfo.uname = "root"
+    tarinfo.gname = "root"
+    return tarinfo
+
+
+def _script_filter(tarinfo: tarfile.TarInfo) -> tarfile.TarInfo:
+    """Force mode 755 on script members (Windows has no POSIX modes)."""
+    tarinfo = _tar_filter(tarinfo)
+    if tarinfo.isfile():
+        tarinfo.mode = 0o755
+    return tarinfo
+
+
+def build_package_tgz(staging: Path, out_path: Path) -> str:
+    """Create ``package.tgz`` from the staging dir; returns its md5 hex digest."""
+    with tarfile.open(out_path, "w:gz") as tar:
+        _add_tree(tar, staging, ".")
+    return hashlib.md5(out_path.read_bytes()).hexdigest()  # noqa: S324 - INFO checksum field
+
+
+def build_info(meta: dict[str, str], package_md5: str) -> str:
+    """Render the INFO file content (key="value" lines, spksrc format)."""
+    name = meta["SPK_NAME"]
+    version = f"{meta['SPK_VERS']}-{meta['SPK_REV']}"
+    description = meta["DESCRIPTION"].replace("\\", "").replace('"', '\\"')
+    maintainer = meta.get("MAINTAINER", "unknown")
+    homepage = meta.get("HOMEPAGE", "")
+    lines = [
+        f'package="{name}"',
+        f'version="{version}"',
+        f'description="{description}"',
+        'arch="noarch"',
+        f'maintainer="{maintainer}"',
+        f'maintainer_url="https://github.com/{maintainer}"',
+        f'distributor="{maintainer}"',
+        f'distributor_url="https://github.com/{maintainer}"',
+        f'os_min_ver="{OS_MIN_VER}"',
+    ]
+    if homepage:
+        lines.append(f'helpurl="{homepage}"')
+    lines += [
+        f'displayname="{meta["DISPLAY_NAME"]}"',
+        f'dsmappname="com.github.{maintainer}.{name}"',
+    ]
+    admin_port = meta.get("ADMIN_PORT") or meta.get("SERVICE_PORT", "")
+    if admin_port:
+        lines.append(f'adminport="{admin_port}"')
+    changelog = meta.get("CHANGELOG", "").replace('"', '\\"')
+    if changelog:
+        lines.append(f'changelog="{changelog}"')
+    depends = meta.get("SPK_DEPENDS", "").replace('"', "")
+    if depends:
+        lines.append(f'install_dep_packages="{depends}"')
+    lines.append(f'checksum="{package_md5}"')
+    return "\n".join(lines) + "\n"
+
+
+START_STOP_STATUS = """\
+#!/bin/sh
+# PhotoSift service control (local test build).
+# DSM invokes: start-stop-status {start|stop|status}
+
+PKG_NAME="photosift"
+PKG_ROOT="/var/packages/${PKG_NAME}"
+PKG_DEST="${SYNOPKG_PKGDEST:-${PKG_ROOT}/target}"
+PKG_VAR="${SYNOPKG_PKGVAR:-${PKG_ROOT}/var}"
+
+PYTHON_DIR="/var/packages/python314/target/bin"
+FFMPEG_DIR="/var/packages/ffmpeg7/target/bin"
+SHARE_DIR="${PKG_DEST}/share/photosift"
+PID_FILE="${PKG_VAR}/${PKG_NAME}.pid"
+LOG_FILE="${PKG_VAR}/${PKG_NAME}.log"
+DATA_DIR="${PKG_VAR}/data"
+
+is_running() {
+    [ -f "${PID_FILE}" ] || return 1
+    PID="$(cat "${PID_FILE}" 2>/dev/null)"
+    [ -n "${PID}" ] && kill -0 "${PID}" 2>/dev/null
+}
+
+start_service() {
+    if is_running; then
+        echo "already running (pid ${PID})"
+        return 0
+    fi
+    mkdir -p "${DATA_DIR}"
+    export PATH="${PYTHON_DIR}:${FFMPEG_DIR}:${PATH}"
+    export PYTHONPATH="${SHARE_DIR}"
+    export SPMANAGER_DATA_DIR="${DATA_DIR}"
+    export SPMANAGER_HOST="0.0.0.0"
+    export SPMANAGER_PORT="8715"
+    nohup "${PYTHON_DIR}/python3" -m spmanager >>"${LOG_FILE}" 2>&1 &
+    echo $! >"${PID_FILE}"
+    echo "started (pid $(cat "${PID_FILE}"))"
+}
+
+stop_service() {
+    if ! is_running; then
+        echo "not running"
+        return 0
+    fi
+    PID="$(cat "${PID_FILE}")"
+    kill "${PID}" 2>/dev/null
+    i=0
+    while kill -0 "${PID}" 2>/dev/null && [ "${i}" -lt 20 ]; do
+        sleep 0.5
+        i=$((i + 1))
+    done
+    kill -9 "${PID}" 2>/dev/null
+    rm -f "${PID_FILE}"
+    echo "stopped"
+}
+
+status_service() {
+    if is_running; then
+        echo "running (pid ${PID})"
+        return 0
+    fi
+    echo "not running"
+    return 3
+}
+
+case "$1" in
+    start) start_service ;;
+    stop) stop_service ;;
+    status) status_service ;;
+    *) echo "usage: $0 {start|stop|status}" >&2; exit 1 ;;
+esac
+"""
+
+# Minimal standalone install hooks. DSM executes each script if present; a
+# non-zero exit aborts the operation, so these stay trivial and safe.
+HOOK_SCRIPTS = {
+    "preinst": "#!/bin/sh\nexit 0\n",
+    "postinst": (
+        "#!/bin/sh\n"
+        "# Create the mutable data directory under @appdata (var).\n"
+        'mkdir -p "${SYNOPKG_PKGVAR:-/var/packages/photosift/var}/data"\n'
+        "exit 0\n"
+    ),
+    "preuninst": "#!/bin/sh\nexit 0\n",
+    "postuninst": "#!/bin/sh\nexit 0\n",
+    "preupgrade": "#!/bin/sh\nexit 0\n",
+    "postupgrade": "#!/bin/sh\nexit 0\n",
+}
+
+
+def build_spk(
+    out_path: Path,
+    *,
+    meta: dict[str, str],
+    src_pkg: Path = SRC_PKG,
+    web_dist: Path = WEB_DIST,
+    wizard_dir: Path = WIZARD_DIR,
+    icon: Path = ICON,
+    license_file: Path | None = LICENSE_FILE,
+) -> Path:
+    """Assemble the full SPK at ``out_path`` and return it."""
+    if not src_pkg.is_dir():
+        raise FileNotFoundError(f"source package not found: {src_pkg}")
+    if not web_dist.is_dir():
+        raise FileNotFoundError(
+            f"web/dist not found: {web_dist} — run 'npm run build' in web/ first"
+        )
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="photosift-spk-") as tmp:
+        work = Path(tmp)
+        staging = work / "staging"
+        (staging / "share" / "photosift").mkdir(parents=True)
+        shutil.copytree(src_pkg, staging / "share" / "photosift" / "spmanager")
+        shutil.copytree(web_dist, staging / "share" / "photosift" / "web")
+
+        package_tgz = work / "package.tgz"
+        package_md5 = build_package_tgz(staging, package_tgz)
+
+        info_path = work / "INFO"
+        info_path.write_text(build_info(meta, package_md5), encoding="utf-8")
+
+        scripts_dir = work / "scripts"
+        scripts_dir.mkdir()
+        sss = scripts_dir / "start-stop-status"
+        sss.write_text(START_STOP_STATUS, encoding="utf-8")
+        sss.chmod(0o755)
+        for name, body in HOOK_SCRIPTS.items():
+            script = scripts_dir / name
+            script.write_text(body, encoding="utf-8")
+            script.chmod(0o755)
+
+        # Final SPK: plain tar (no compression), members at the archive root.
+        # Adding scripts_dir recursively includes start-stop-status + hooks.
+        with tarfile.open(out_path, "w") as spk:
+            spk.add(package_tgz, arcname="package.tgz", filter=_tar_filter)
+            spk.add(info_path, arcname="INFO", filter=_tar_filter)
+            spk.add(scripts_dir, arcname="scripts", filter=_script_filter)
+            if icon.is_file():
+                spk.add(icon, arcname="PACKAGE_ICON.PNG", filter=_tar_filter)
+                spk.add(icon, arcname="PACKAGE_ICON_256.PNG", filter=_tar_filter)
+            if wizard_dir.is_dir():
+                for wiz in sorted(wizard_dir.iterdir()):
+                    if wiz.is_file():
+                        spk.add(wiz, arcname=f"WIZARD_UIFILES/{wiz.name}", filter=_tar_filter)
+            if license_file is not None and license_file.is_file():
+                spk.add(license_file, arcname="LICENSE", filter=_tar_filter)
+
+    return out_path
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="output .spk path (default: dist/photosift_<vers>-<rev>.spk)",
+    )
+    args = parser.parse_args(argv)
+
+    try:
+        meta = load_meta()
+    except (OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    out = args.out
+    if out is None:
+        out = REPO_ROOT / "dist" / f"{meta['SPK_NAME']}_{meta['SPK_VERS']}-{meta['SPK_REV']}.spk"
+
+    try:
+        build_spk(out, meta=meta)
+    except (OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+    size_kb = out.stat().st_size / 1024
+    print(f"built {out} ({size_kb:.1f} KiB)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

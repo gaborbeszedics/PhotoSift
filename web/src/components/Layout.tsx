@@ -37,8 +37,19 @@ export default function Layout({
   return (
     <Box sx={{ minHeight: "100vh", bgcolor: "background.default" }}>
       <AppBar position="static">
-        <Toolbar>
-          <Typography variant="h6" sx={{ flexGrow: 1 }}>
+        <Toolbar sx={{ px: { xs: 1.5, sm: 2 }, minHeight: { xs: 56, sm: 64 } }}>
+          <Box
+            sx={{
+              width: 10,
+              height: 10,
+              borderRadius: "50%",
+              bgcolor: "primary.main",
+              mr: 1.5,
+              flexShrink: 0,
+            }}
+            aria-hidden
+          />
+          <Typography variant="h6" sx={{ flexGrow: 1 }} noWrap>
             {t("appTitle")}
           </Typography>
           <Tooltip title={locale === "hu" ? "English" : "Magyar"}>
@@ -50,7 +61,7 @@ export default function Layout({
               <TranslateIcon />
             </IconButton>
           </Tooltip>
-          <Button color="inherit" onClick={onLogout}>
+          <Button color="inherit" size="small" onClick={onLogout}>
             {t("logout")}
           </Button>
         </Toolbar>
@@ -58,6 +69,9 @@ export default function Layout({
           value={tabIndex}
           textColor="inherit"
           indicatorColor="secondary"
+          variant="fullWidth"
+          scrollButtons="auto"
+          allowScrollButtonsMobile
           onChange={(_, index: number) => {
             const views: ViewName[] = ["dashboard", "browser", "settings"];
             onNavigate(views[index]);
@@ -68,7 +82,7 @@ export default function Layout({
           <Tab label={t("navSettings")} />
         </Tabs>
       </AppBar>
-      <Container maxWidth="lg" sx={{ py: 3 }}>
+      <Container maxWidth="lg" sx={{ py: { xs: 2, sm: 3 }, px: { xs: 1.5, sm: 3 } }}>
         {children}
       </Container>
     </Box>

@@ -98,6 +98,12 @@ Delivered in three committed sub-steps: **3a backend API → 3b frontend → 3c 
       the build), `src/service-setup.sh`, minimal install/upgrade wizard, placeholder icon.
 - [x] Static package validation tests (ADR-0006): Makefile variables, service script
       contract, wizard JSON validity, PNG signature — 25 tests.
+- [x] Local test SPK builder `tools/build_spk.py` assembles an installable `.spk`
+      (plain tar container, INFO + package.tgz + scripts + icons + wizard) without the
+      spksrc toolchain; 9 validation tests. Manual install guide:
+      [docs/manual-install.md](manual-install.md).
+- [x] Web UI redesign: dark theme with green primary and rounded surfaces
+      (`web/src/theme.ts`), mobile-first layout pass, mobile-viewport E2E coverage.
 - [ ] Build in Docker dev environment; install/upgrade/uninstall tested on a real DSM 7.x NAS
       (deferred to Phase 5 — requires spksrc toolchain + target hardware).
 - **Exit criteria:** SPK installs cleanly from a local build; service survives reboot;
