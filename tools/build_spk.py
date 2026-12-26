@@ -44,7 +44,9 @@ MAKEFILE = SPK_DIR / "Makefile"
 SRC_PKG = REPO_ROOT / "src" / "spmanager"
 WEB_DIST = REPO_ROOT / "web" / "dist"
 WIZARD_DIR = SPK_DIR / "src" / "wizard"
+#: 256x256 master icon (PACKAGE_ICON_256.PNG) and 128x128 small icon.
 ICON = SPK_DIR / "src" / "photosift.png"
+ICON_SMALL = SPK_DIR / "src" / "photosift-128.png"
 LICENSE_FILE = REPO_ROOT / "LICENSE"
 
 #: Minimum DSM for this package. Pure-Python payload, so any DSM 7.x works;
@@ -304,6 +306,7 @@ def build_spk(
     web_dist: Path = WEB_DIST,
     wizard_dir: Path = WIZARD_DIR,
     icon: Path = ICON,
+    icon_small: Path = ICON_SMALL,
     license_file: Path | None = LICENSE_FILE,
 ) -> Path:
     """Assemble the full SPK at ``out_path`` and return it."""
@@ -350,8 +353,10 @@ def build_spk(
             spk.add(conf_dir / "privilege", arcname="conf/privilege", filter=_tar_filter)
             spk.add(scripts_dir, arcname="scripts", filter=_script_filter)
             if icon.is_file():
-                spk.add(icon, arcname="PACKAGE_ICON.PNG", filter=_tar_filter)
                 spk.add(icon, arcname="PACKAGE_ICON_256.PNG", filter=_tar_filter)
+            small = icon_small if icon_small.is_file() else icon
+            if small.is_file():
+                spk.add(small, arcname="PACKAGE_ICON.PNG", filter=_tar_filter)
             if wizard_dir.is_dir():
                 for wiz in sorted(wizard_dir.iterdir()):
                     if wiz.is_file():

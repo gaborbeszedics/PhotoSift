@@ -61,6 +61,8 @@ def fake_inputs(tmp_path: Path) -> dict[str, Path]:
 
     icon = tmp_path / "icon.png"
     icon.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 16)
+    icon_small = tmp_path / "icon-128.png"
+    icon_small.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x01" * 16)
 
     license_file = tmp_path / "LICENSE"
     license_file.write_text("MIT", encoding="utf-8")
@@ -70,6 +72,7 @@ def fake_inputs(tmp_path: Path) -> dict[str, Path]:
         "web_dist": web,
         "wizard_dir": wizard,
         "icon": icon,
+        "icon_small": icon_small,
         "license_file": license_file,
     }
 

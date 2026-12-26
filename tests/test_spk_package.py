@@ -119,10 +119,29 @@ def test_wizard_files_are_valid_json(name: str) -> None:
 
 
 def test_icon_is_valid_png() -> None:
-    icon = SPK_DIR / "src" / "photosift.png"
-    assert icon.is_file()
-    signature = icon.read_bytes()[:8]
-    assert signature == b"\x89PNG\r\n\x1a\n"
+    for name in ("photosift.png", "photosift-128.png"):
+        icon = SPK_DIR / "src" / name
+        assert icon.is_file(), f"missing icon {name}"
+        signature = icon.read_bytes()[:8]
+        assert signature == b"\x89PNG\r\n\x1a\n", f"{name} is not a PNG"
+
+
+def test_icons_have_expected_dimensions() -> None:
+    """PACKAGE_ICON.PNG must be 128x128 and PACKAGE_ICON_256.PNG 256x256.
+
+    Reads the IHDR width/height directly — no imaging library needed.
+    """
+    import struct
+
+    def png_size(path):
+        data = path.read_bytes()
+        assert data[:8] == b"\x89PNG\r\n\x1a\n"
+        return struct.unpack(">II", data[16:24])
+
+    small = SPK_DIR / "src" / "photosift-128.png"
+    master = SPK_DIR / "src" / "photosift.png"
+    assert png_size(small) == (128, 128)
+    assert png_size(master) == (256, 256)
 
 
 def test_cli_entry_point_is_importable() -> None:
