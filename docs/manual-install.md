@@ -52,6 +52,12 @@ The builder reads version metadata from `spk/photosift/Makefile`, so bumping
 5. The install wizard shows a short info page; finish it.
 6. PhotoSift starts automatically and listens on **port 8715**.
 
+> **Service account.** DSM 7 refuses to install packages that run with root
+> privileges, so the SPK declares a dedicated system account `sc-photosift`
+> in `conf/privilege`. DSM creates it automatically during installation and
+> removes it on uninstall; it is not manageable from Control Panel. The
+> service (and its web UI) runs entirely under this unprivileged account.
+
 ## 4. Install via SSH (fallback)
 
 If Package Center refuses the file, use the Synology package tool directly:
@@ -89,6 +95,10 @@ Useful paths on the NAS (SSH):
 
 ## Troubleshooting
 
+- **"Unable to install PhotoSift because it runs with root privileges"** —
+  the `.spk` you uploaded was built without `conf/privilege` (older builder
+  versions). Rebuild with the current `tools/build_spk.py`, which embeds the
+  non-root service user declaration, and upload the new file.
 - **"Invalid package" / checksum error** — the `.spk` was corrupted in
   transfer; re-copy it in binary mode.
 - **Service starts but port 8715 is closed** — check the log file above; most

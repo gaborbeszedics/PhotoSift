@@ -75,6 +75,29 @@ Center → Manual install" with developer trust enabled) for personal/test use. 
   the SynoCommunity source URL in Package Center → Package Source.
 - Documentation must clearly explain this to end users (security implications, how to verify).
 
+## Potential future integration: Synology AI Console
+
+Synology AI Console lets administrators configure third-party AI providers, including
+OpenAI-compatible APIs, and manage access for supported Synology packages. Its published
+specifications describe package-level access control, de-identification, and usage auditing.
+Synology's current AI feature FAQ documents integrations for MailPlus, Office, and Drive; the
+published Synology Photos specifications describe native face and object recognition but do not
+document an AI Console integration. These sources do not establish whether Synology has an
+unpublished plan for Photos or a public extension interface for third-party packages.
+
+PhotoSift could benefit from an officially supported integration path: users could select an
+AI provider centrally in DSM, while DSM administrators retain package, user, and group controls
+and the available privacy and audit features. This is a request for a future supported-package
+or developer integration path, not a claim that the current AI Console can serve arbitrary SPKs.
+Until Synology documents such a path, v1 continues to call the user's configured
+OpenAI-compatible vision endpoint directly, as decided in [ADR-0002](decisions/ADR-0002-ai-inference-location.md).
+
+Relevant official references:
+
+- [Synology AI Console specifications](https://www.synology.com/en-global/dsm/7.4/software_spec/ai_console)
+- [Synology packages supporting AI integration](https://kb.synology.com/en-global/DSM/tutorial/Synology_packages_AI_features_costs)
+- [Synology Photos specifications](https://www.synology.com/en-global/dsm/7.4/software_spec/synology_photos)
+
 ## Publishing workflow (SynoCommunity)
 
 1. Fork `SynoCommunity/spksrc`, add the package directory (`spk/<package>/`) with Makefile,

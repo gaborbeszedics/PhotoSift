@@ -25,6 +25,7 @@ All questions that must be resolved before or during implementation. Status: `op
 | Q18 | ARM model support (later phase?) | Packaging | deferred | v1 targets x86_64 only |
 | Q19 | Export format for discard candidates (CSV columns, album links) | UI | decided | v1: CSV via `GET /api/export` — columns: item_id, path, media_type, size_bytes, modified_at (ISO), total_score, category, hard_rule, review_status; album links deferred (read-only v1) |
 | Q20 | License compatibility of all bundled third-party components | Legal | open | MIT project; FFmpeg licensing (LGPL/GPL build flags) must be checked |
+| Q21 | Official Synology AI Console integration path for PhotoSift | Integration | deferred | Ask Synology whether community packages can become supported AI Console integrations and whether a public developer interface exists; current published integrations do not document Synology Photos or third-party SPKs — see [package research](03-synology-package-research.md#potential-future-integration-synology-ai-console) |
 
 ## Decided (see ADRs)
 

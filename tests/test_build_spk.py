@@ -7,6 +7,7 @@ Uses synthetic inputs in ``tmp_path`` so the suite never needs a real
 from __future__ import annotations
 
 import hashlib
+import json
 import sys
 import tarfile
 from pathlib import Path
@@ -109,6 +110,7 @@ def test_build_spk_creates_tar_with_required_members(
     for required in (
         "package.tgz",
         "INFO",
+        "conf/privilege",
         "scripts/start-stop-status",
         "scripts/postinst",
         "PACKAGE_ICON.PNG",
@@ -117,6 +119,29 @@ def test_build_spk_creates_tar_with_required_members(
         "LICENSE",
     ):
         assert required in members, f"missing {required}"
+
+
+def test_privilege_declares_non_root_service_user(
+    tmp_path: Path, meta: dict[str, str], fake_inputs: dict[str, Path]
+) -> None:
+    """DSM 7 refuses root-privileged packages; conf/privilege must declare
+    the dedicated sc-<pkgname> service account (spksrc permissions reference)."""
+    out = _build(tmp_path, meta, fake_inputs)
+    with tarfile.open(out) as spk:
+        privilege_text = spk.extractfile("conf/privilege").read().decode("utf-8")  # type: ignore[union-attr]
+
+    privilege = json.loads(privilege_text)
+    assert privilege["defaults"]["run-as"] == "package"
+    assert privilege["username"] == "sc-photosift"
+    # Never declare root explicitly.
+    assert privilege["defaults"]["run-as"] != "root"
+
+
+def test_postinst_creates_data_dir_and_chowns_to_service_user() -> None:
+    postinst = build_spk.HOOK_SCRIPTS["postinst"]
+    assert postinst.startswith("#!/bin/sh")
+    assert "mkdir -p" in postinst
+    assert "chown -R sc-photosift" in postinst
 
 
 def test_spk_is_uncompressed_tar(

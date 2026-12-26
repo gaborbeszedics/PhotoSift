@@ -12,6 +12,8 @@ SPK container layout (matches spksrc ``mk/spksrc.spk.mk``):
     ├── package.tgz          gzip tar of the payload → /var/packages/photosift/target
     │   └── share/photosift/{spmanager,web}/...
     ├── scripts/             start-stop-status + install hooks (mode 755)
+    ├── conf/privilege       JSON: run-as service user (required on DSM 7 —
+    │                        root-privileged packages are refused)
     ├── PACKAGE_ICON.PNG     small icon
     ├── PACKAGE_ICON_256.PNG large icon
     ├── WIZARD_UIFILES/      install/upgrade wizard text
@@ -27,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import re
 import shutil
 import sys
@@ -160,10 +163,28 @@ def build_info(meta: dict[str, str], package_md5: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def build_privilege(meta: dict[str, str]) -> str:
+    """Render ``conf/privilege`` (DSM 7 JSON format).
+
+    DSM 7 refuses to install packages that run with root privileges. The
+    ``run-as: package`` default makes the service run under the dedicated
+    ``sc-<pkgname>`` system account, which DSM creates automatically during
+    installation and removes on uninstall (see spksrc permissions reference).
+    """
+    name = meta["SPK_NAME"]
+    privilege = {
+        "defaults": {"run-as": "package"},
+        "username": f"sc-{name}",
+    }
+    return json.dumps(privilege, indent=4) + "\n"
+
+
 START_STOP_STATUS = """\
 #!/bin/sh
 # PhotoSift service control (local test build).
 # DSM invokes: start-stop-status {start|stop|status}
+# On DSM 6+ this script already runs as the conf/privilege service user
+# (sc-photosift), so no su/user switching is needed here.
 
 PKG_NAME="photosift"
 PKG_ROOT="/var/packages/${PKG_NAME}"
@@ -235,12 +256,16 @@ esac
 
 # Minimal standalone install hooks. DSM executes each script if present; a
 # non-zero exit aborts the operation, so these stay trivial and safe.
+# Install hooks run as root; start-stop-status runs as the service user.
 HOOK_SCRIPTS = {
     "preinst": "#!/bin/sh\nexit 0\n",
     "postinst": (
         "#!/bin/sh\n"
-        "# Create the mutable data directory under @appdata (var).\n"
-        'mkdir -p "${SYNOPKG_PKGVAR:-/var/packages/photosift/var}/data"\n'
+        "# Create the mutable data directory under @appdata (var) and make it\n"
+        "# writable by the service account declared in conf/privilege.\n"
+        'PKG_VAR="${SYNOPKG_PKGVAR:-/var/packages/photosift/var}"\n'
+        'mkdir -p "${PKG_VAR}/data"\n'
+        'chown -R sc-photosift "${PKG_VAR}" 2>/dev/null || true\n'
         "exit 0\n"
     ),
     "preuninst": "#!/bin/sh\nexit 0\n",
@@ -282,6 +307,10 @@ def build_spk(
         info_path = work / "INFO"
         info_path.write_text(build_info(meta, package_md5), encoding="utf-8")
 
+        conf_dir = work / "conf"
+        conf_dir.mkdir()
+        (conf_dir / "privilege").write_text(build_privilege(meta), encoding="utf-8")
+
         scripts_dir = work / "scripts"
         scripts_dir.mkdir()
         sss = scripts_dir / "start-stop-status"
@@ -297,6 +326,7 @@ def build_spk(
         with tarfile.open(out_path, "w") as spk:
             spk.add(package_tgz, arcname="package.tgz", filter=_tar_filter)
             spk.add(info_path, arcname="INFO", filter=_tar_filter)
+            spk.add(conf_dir / "privilege", arcname="conf/privilege", filter=_tar_filter)
             spk.add(scripts_dir, arcname="scripts", filter=_script_filter)
             if icon.is_file():
                 spk.add(icon, arcname="PACKAGE_ICON.PNG", filter=_tar_filter)
