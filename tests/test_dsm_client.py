@@ -64,6 +64,23 @@ def test_login_failure_raises():
         client.login()
 
 
+def test_login_logs_request_and_rejection_without_password(caplog):
+    client, _ = make_client(LOGIN_FAIL)
+    with (
+        caplog.at_level("INFO", logger="spmanager.dsm.client"),
+        pytest.raises(DsmApiError, match="login failed: 403"),
+    ):
+        client.login()
+    text = caplog.text
+    assert "DSM login request" in text
+    assert "nas.example" in text
+    # The password must never appear in logs.
+    assert "secret" not in text
+    assert "***" in text
+    assert "DSM login rejected" in text
+    assert "error=403" in text
+
+
 def test_api_call_requires_login():
     client, _ = make_client({})
     with pytest.raises(DsmApiError, match="not logged in"):
