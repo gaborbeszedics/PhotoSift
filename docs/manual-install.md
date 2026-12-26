@@ -125,6 +125,9 @@ wget -qO- http://127.0.0.1:8715/api/health
 - **`{"error": "not found"}` on the root URL** — the service runs but was
   built without web UI serving (older builds). Current builds serve the UI
   from the same port; rebuild and upgrade.
+- **Package icon looks stale after an upgrade** — DSM caches package icons in
+  the browser/Package Center. Hard-refresh the DSM web UI (Ctrl+F5) or clear
+  the browser cache; the new icon appears once the cache is gone.
 - **"Unable to install PhotoSift because it runs with root privileges"** —
   the `.spk` you uploaded was built without `conf/privilege` (older builder
   versions). Rebuild with the current `tools/build_spk.py`, which embeds the
