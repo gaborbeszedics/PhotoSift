@@ -7,7 +7,11 @@ from datetime import UTC, datetime
 import pytest
 
 from spmanager.dsm.client import DsmClient, DsmCredentials
-from spmanager.dsm.photos import SynologyPhotosSource, parse_browse_response
+from spmanager.dsm.photos import (
+    SynologyPhotosSource,
+    normalize_folder_path,
+    parse_filestation_response,
+)
 from spmanager.models import MediaType
 from spmanager.source import MediaSource
 from tests.test_dsm_client import LOGIN_OK, FakeTransport
@@ -19,23 +23,39 @@ def test_source_satisfies_protocol():
     assert isinstance(SynologyPhotosSource(client, "1"), MediaSource)
 
 
+@pytest.mark.parametrize(
+    "folder_id,expected",
+    [
+        ("photos", "/photo"),
+        ("photo", "/photo"),
+        ("  photos  ", "/photo"),
+        ("/photo", "/photo"),
+        ("media", "/media"),
+        ("/media/2024", "/media/2024"),
+    ],
+)
+def test_normalize_folder_path(folder_id, expected):
+    assert normalize_folder_path(folder_id) == expected
+
+
 def test_parse_maps_photo_entry():
     payload = {
         "files": [
             {
                 "id": 101,
-                "path": "/photo/album/IMG_0001.JPG",
+                "path": "album/IMG_0001.JPG",
                 "size": 2048576,
-                "modified_time": 1735689600,
+                "mtime": 1735689600,
                 "width": 4032,
                 "height": 3024,
             }
         ]
     }
-    items = parse_browse_response(payload)
+    items = parse_filestation_response(payload, "/photo")
     assert len(items) == 1
     item = items[0]
     assert item.item_id == "101"
+    assert item.path == "/photo/album/IMG_0001.JPG"
     assert item.media_type is MediaType.PHOTO
     assert item.size_bytes == 2048576
     assert item.modified_at == datetime.fromtimestamp(1735689600, tz=UTC)
@@ -47,14 +67,14 @@ def test_parse_maps_video_entry():
         "files": [
             {
                 "id": 202,
-                "path": "/photo/album/clip.MP4",
+                "path": "album/clip.MP4",
                 "size": 10_000_000,
                 "mtime": 1735689600,
                 "duration": 12.5,
             }
         ]
     }
-    items = parse_browse_response(payload)
+    items = parse_filestation_response(payload, "/photo")
     assert items[0].media_type is MediaType.VIDEO
     assert items[0].duration_seconds == 12.5
 
@@ -62,41 +82,96 @@ def test_parse_maps_video_entry():
 def test_parse_skips_unknown_and_missing_path():
     payload = {
         "files": [
-            {"id": 1, "path": "/photo/album/readme.txt", "size": 10},
+            {"id": 1, "path": "album/readme.txt", "size": 10},
             {"id": 2, "size": 10},
-            {"id": 3, "path": "/photo/album/ok.png", "size": 10, "modified_time": 1735689600},
+            {"id": 3, "path": "album/ok.png", "size": 10, "mtime": 1735689600},
         ]
     }
-    items = parse_browse_response(payload)
+    items = parse_filestation_response(payload, "/photo")
     assert [i.item_id for i in items] == ["3"]
 
 
 def test_parse_handles_empty_and_missing_files():
-    assert parse_browse_response({}) == []
-    assert parse_browse_response({"files": []}) == []
+    assert parse_filestation_response({}, "/photo") == []
+    assert parse_filestation_response({"files": []}, "/photo") == []
 
 
 def test_parse_invalid_timestamp_falls_back_to_now():
-    payload = {"files": [{"id": 1, "path": "/p/a.jpg", "size": 5, "modified_time": "not-a-number"}]}
-    items = parse_browse_response(payload)
+    payload = {"files": [{"id": 1, "path": "a.jpg", "size": 5, "mtime": "not-a-number"}]}
+    items = parse_filestation_response(payload, "/p")
     assert items[0].modified_at.tzinfo is not None
 
 
-def test_source_list_items_calls_api():
+def test_parse_item_id_falls_back_to_full_path():
+    payload = {"files": [{"path": "a.jpg", "size": 5, "mtime": 1735689600}]}
+    items = parse_filestation_response(payload, "/photo")
+    assert items[0].item_id == "/photo/a.jpg"
+
+
+def test_source_list_items_logs_in_and_calls_filestation():
     responses = dict(LOGIN_OK)
-    responses[("SYNO.FotoStation.Browse", "list")] = {
+    responses[("SYNO.FileStation.List", "list")] = {
         "success": True,
-        "data": {"files": [{"id": 1, "path": "/p/a.jpg", "size": 5, "modified_time": 1735689600}]},
+        "data": {
+            "files": [{"id": 1, "path": "a.jpg", "size": 5, "mtime": 1735689600}],
+            "additional": {},
+        },
     }
     client = DsmClient(
         DsmCredentials(host="nas.example", account="u", password="p"),
         transport=FakeTransport(responses),
     )
-    client.login()
-    source = SynologyPhotosSource(client, "42")
+    source = SynologyPhotosSource(client, "photos")
     items = source.list_items()
     assert len(items) == 1
     assert items[0].item_id == "1"
+    assert items[0].path == "/photo/a.jpg"
+    # login happened first, then the FileStation call with the normalized path.
+    apis = [params.get("api") for _, params in client.transport.calls]  # noqa: SLF001
+    assert apis == ["SYNO.API.Auth", "SYNO.FileStation.List"]
+    list_params = client.transport.calls[-1][1]  # noqa: SLF001
+    assert list_params["folder_path"] == "/photo"
+
+
+def test_source_paginates_until_no_more_offset():
+    responses = dict(LOGIN_OK)
+    pages = [
+        {
+            "success": True,
+            "data": {
+                "files": [{"id": 1, "path": "a.jpg", "size": 5, "mtime": 1735689600}],
+                "additional": {"offset": 1},
+            },
+        },
+        {
+            "success": True,
+            "data": {
+                "files": [{"id": 2, "path": "b.jpg", "size": 5, "mtime": 1735689600}],
+                "additional": {},
+            },
+        },
+    ]
+
+    class PagedTransport(FakeTransport):
+        def __init__(self) -> None:
+            super().__init__(responses)
+            self._list_calls = 0
+
+        def get_json(self, url, params):  # noqa: ANN001, ARG002
+            self.calls.append((url, params))
+            key = (params.get("api", ""), params.get("method", ""))
+            if key == ("SYNO.FileStation.List", "list"):
+                page = pages[self._list_calls]
+                self._list_calls += 1
+                return page
+            return super().get_json(url, params)
+
+    client = DsmClient(
+        DsmCredentials(host="nas.example", account="u", password="p"),
+        transport=PagedTransport(),
+    )
+    items = SynologyPhotosSource(client, "photos").list_items()
+    assert [i.item_id for i in items] == ["1", "2"]
 
 
 @pytest.mark.parametrize(
@@ -109,5 +184,5 @@ def test_source_list_items_calls_api():
     ],
 )
 def test_classification_by_extension(path, expected):
-    payload = {"files": [{"id": 1, "path": path, "size": 1, "modified_time": 1735689600}]}
-    assert parse_browse_response(payload)[0].media_type is expected
+    payload = {"files": [{"id": 1, "path": path.lstrip("/"), "size": 1, "mtime": 1735689600}]}
+    assert parse_filestation_response(payload, "/")[0].media_type is expected

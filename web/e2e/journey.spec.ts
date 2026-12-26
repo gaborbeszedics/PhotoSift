@@ -109,6 +109,21 @@ test("DSM connection settings save shows a confirmation", async ({ page }) => {
   await expect(dsmCard.getByLabel("Photos folder ID")).toHaveValue("album-42");
 });
 
+test("DSM connection test reports failures inline", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("tab", { name: "Settings" }).click();
+  const dsmCard = page
+    .getByText("Synology Photos connection")
+    .locator("xpath=ancestor::div[contains(@class,'MuiPaper')]");
+  await dsmCard.getByLabel("NAS host or address").fill("127.0.0.1");
+  await dsmCard.getByLabel("Account").fill("nobody");
+  await dsmCard.getByLabel("Password").fill("wrong");
+  await dsmCard.getByLabel("Photos folder ID").fill("photos");
+  await dsmCard.getByRole("button", { name: "Test connection" }).click();
+  // The demo backend cannot reach a real NAS: an error alert must appear.
+  await expect(dsmCard.locator(".MuiAlert-standardError")).toBeVisible({ timeout: 15_000 });
+});
+
 test("export downloads a CSV file", async ({ page }) => {
   await signIn(page);
   const [download] = await Promise.all([

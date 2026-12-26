@@ -1,7 +1,13 @@
 """Synology Photos media source backed by the official DSM HTTP API (ADR-0007).
 
-Endpoint mapping is isolated in :func:`parse_browse_response` so it can be
-tested against recorded fixtures without a NAS.
+The source lists a shared folder through ``SYNO.FileStation.List`` — an
+officially documented, stable DSM endpoint — instead of the undocumented
+Photos-internal APIs. Synology Photos stores its library in the ``photo``
+shared folder by default, so pointing the source at that folder covers the
+whole library.
+
+Response mapping is isolated in :func:`parse_filestation_response` so it can
+be tested against recorded fixtures without a NAS.
 """
 
 from __future__ import annotations
@@ -16,6 +22,9 @@ from .client import DsmClient
 _PHOTO_EXTENSIONS = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".gif", ".bmp", ".tiff"}
 _VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".avi", ".m4v", ".mts"}
 
+#: FileStation returns at most this many entries per call.
+_PAGE_SIZE = 1000
+
 
 def _classify(path: str) -> MediaType | None:
     lowered = path.lower()
@@ -28,30 +37,46 @@ def _classify(path: str) -> MediaType | None:
     return None
 
 
-def parse_browse_response(payload: dict[str, Any]) -> list[MediaItem]:
-    """Map a ``SYNO.FotoStation.Browse``-style response onto MediaItems.
+def normalize_folder_path(folder_id: str) -> str:
+    """Normalize a user-entered folder to an absolute FileStation path.
 
-    Tolerates missing optional fields (duration, dimensions) — the analysis
-    pipeline treats unknowns neutrally.
+    ``photos`` maps to the default Synology Photos shared folder ``/photo``;
+    anything else is used as given, with a leading slash added when missing.
+    """
+    value = folder_id.strip()
+    if value in ("photos", "photo"):
+        return "/photo"
+    if not value.startswith("/"):
+        value = f"/{value}"
+    return value
+
+
+def parse_filestation_response(payload: dict[str, Any], folder_path: str) -> list[MediaItem]:
+    """Map a FileStation ``files`` list onto MediaItems.
+
+    FileStation entries carry ``path`` relative to the share root; full paths
+    are built from ``folder_path``. Tolerates missing optional fields — the
+    analysis pipeline treats unknowns neutrally.
     """
     files = payload.get("files") or []
     items: list[MediaItem] = []
     for entry in files:
-        path = entry.get("path")
-        if not path:
+        relative = entry.get("path")
+        if not relative:
             continue
-        media_type = _classify(path)
+        full_path = f"{folder_path.rstrip('/')}/{relative.lstrip('/')}"
+        media_type = _classify(full_path)
         if media_type is None:
             continue
-        modified_raw = entry.get("modified_time") or entry.get("mtime")
+        modified_raw = entry.get("mtime") or entry.get("modified_time")
         try:
             modified_at = datetime.fromtimestamp(int(modified_raw), tz=UTC)
         except (TypeError, ValueError):
             modified_at = datetime.now(UTC)
         items.append(
             MediaItem(
-                item_id=str(entry.get("id") or entry.get("file_id") or path),
-                path=path,
+                item_id=str(entry.get("id") or full_path),
+                path=full_path,
                 media_type=media_type,
                 size_bytes=int(entry.get("size", 0)),
                 modified_at=modified_at,
@@ -64,17 +89,30 @@ def parse_browse_response(payload: dict[str, Any]) -> list[MediaItem]:
 
 
 class SynologyPhotosSource:
-    """Lists media from a Synology Photos album/folder via the DSM API."""
+    """Lists media from a shared folder via the official FileStation API."""
 
     def __init__(self, client: DsmClient, folder_id: str) -> None:
         self._client = client
-        self._folder_id = folder_id
+        self._folder_path = normalize_folder_path(folder_id)
 
     def list_items(self) -> list[MediaItem]:
-        data = self._client.api_call(
-            "SYNO.FotoStation.Browse",
-            version="1",
-            method="list",
-            album_id=self._folder_id,
-        )
-        return parse_browse_response(data)
+        self._client.login()
+        items: list[MediaItem] = []
+        start = 0
+        while True:
+            data = self._client.api_call(
+                "SYNO.FileStation.List",
+                version="2",
+                method="list",
+                folder_path=self._folder_path,
+                additional='{"share_id":true}',
+                offset=str(start),
+                limit=str(_PAGE_SIZE),
+            )
+            items.extend(parse_filestation_response(data, self._folder_path))
+            additional = data.get("additional") or {}
+            next_offset = additional.get("offset")
+            if not isinstance(next_offset, int) or next_offset <= start:
+                break
+            start = next_offset
+        return items

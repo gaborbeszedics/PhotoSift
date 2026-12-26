@@ -244,7 +244,7 @@ def test_generated_text_files_use_lf_line_endings(
 def test_start_stop_status_script_contract() -> None:
     script = build_spk.START_STOP_STATUS
     assert script.startswith("#!/bin/sh")
-    for action in ("start)", "stop)", "status)"):
+    for action in ("start)", "stop)", "status)", "purge)"):
         assert action in script
     assert "-m spmanager" in script
     assert "SPMANAGER_DATA_DIR" in script
@@ -254,3 +254,5 @@ def test_start_stop_status_script_contract() -> None:
     # is missing (local builds do not declare install_dep_packages).
     assert "python3 not found" in script
     assert "python314" in script
+    # purge = complete uninstall: removes the whole var directory.
+    assert 'rm -rf "${PKG_VAR}"' in script

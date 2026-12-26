@@ -107,16 +107,27 @@ Useful paths on the NAS (SSH):
 | Service log | `/var/packages/photosift/var/photosift.log` |
 | Data (SQLite stores) | `/var/packages/photosift/var/data/` |
 | Installed files | `/var/packages/photosift/target/share/photosift/` |
-| Service control | `/var/packages/photosift/scripts/start-stop-status {start\|stop\|status}` |
+| Service control | `/var/packages/photosift/scripts/start-stop-status {start\|stop\|status\|purge}` |
 
 ## 6. Upgrade / uninstall
 
 - **Upgrade**: build a new SPK with a bumped `SPK_REV`, then Package Center →
   PhotoSift → the update prompt, or `sudo synopkg create` again. The data
   directory under `var/` survives upgrades.
-- **Uninstall**: Package Center → PhotoSift → Uninstall. Remove
-  `/var/packages/photosift/var` manually afterwards if you also want the
-  database gone.
+- **Cautious uninstall** (default): Package Center → PhotoSift → Uninstall.
+  DSM removes the program files but keeps `/var/packages/photosift/var`, so
+  the admin account, settings, and scan database survive a reinstall.
+- **Complete uninstall** (clean slate for testing): after the Package Center
+  uninstall, purge all package state over SSH:
+
+  ```bash
+  sudo /var/packages/photosift/scripts/start-stop-status purge
+  ```
+
+  This stops the service and deletes the entire `var/` directory — admin
+  account, settings, scan database, and logs. The next install starts fresh
+  (first-run setup again). Note: run `purge` *after* the Package Center
+  uninstall; DSM recreates an empty `var/` during install.
 
 ## Troubleshooting
 

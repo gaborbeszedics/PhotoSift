@@ -4,6 +4,7 @@ import {
   Button,
   FormControlLabel,
   Paper,
+  Stack,
   Switch,
   TextField,
   Typography,
@@ -84,6 +85,8 @@ export default function SettingsPage({ client }: SettingsPageProps) {
       .catch((err) => setError(String(err)));
   }, [client]);
 
+  const [dsmTest, setDsmTest] = useState<{ ok: boolean; text: string } | null>(null);
+
   const saveDsm = async () => {
     setError(null);
     setMessage(null);
@@ -96,6 +99,28 @@ export default function SettingsPage({ client }: SettingsPageProps) {
         https: dsm.https,
       });
       setMessage(t("saved"));
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
+  const testDsmConnection = async () => {
+    setError(null);
+    setMessage(null);
+    setDsmTest(null);
+    try {
+      const result = await client.testDsm({
+        host: dsm.host,
+        account: dsm.account,
+        password: dsm.password,
+        folder_id: dsm.folder_id,
+        https: dsm.https,
+      });
+      if (result.ok) {
+        setDsmTest({ ok: true, text: t("dsmTestOk", { count: String(result.items ?? 0) }) });
+      } else {
+        setDsmTest({ ok: false, text: result.error ?? t("dsmTestFailed") });
+      }
     } catch (err) {
       setError(String(err));
     }
@@ -174,9 +199,17 @@ export default function SettingsPage({ client }: SettingsPageProps) {
             control={<Switch checked={dsm.https} onChange={(e) => setDsm({ ...dsm, https: e.target.checked })} />}
             label={t("dsmHttps")}
           />
-          <Button variant="contained" onClick={saveDsm} sx={{ justifySelf: "start" }}>
-            {t("save")}
-          </Button>
+          {dsmTest && (
+            <Alert severity={dsmTest.ok ? "success" : "error"}>{dsmTest.text}</Alert>
+          )}
+          <Stack direction="row" spacing={1}>
+            <Button variant="contained" onClick={saveDsm}>
+              {t("save")}
+            </Button>
+            <Button variant="outlined" onClick={testDsmConnection}>
+              {t("dsmTest")}
+            </Button>
+          </Stack>
         </Box>
       </Paper>
 

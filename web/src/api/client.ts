@@ -141,6 +141,11 @@ export class ApiClient {
     return this.request("PUT", "/api/settings", { [section]: value });
   }
 
+  /** Validate a DSM connection without persisting it. */
+  testDsm(values: Record<string, unknown>): Promise<{ ok: boolean; items?: number; error?: string }> {
+    return this.request("POST", "/api/settings/dsm/test", values);
+  }
+
   /**
    * Download the CSV export as a Blob. The backend authenticates via the
    * ``Authorization`` header only, so a plain link would always get 401 —

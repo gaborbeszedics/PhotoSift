@@ -14,6 +14,8 @@ from collections.abc import Callable, Iterator
 from dataclasses import asdict
 from typing import Any, Protocol
 
+from ..dsm.client import DsmClient, DsmCredentials
+from ..dsm.photos import SynologyPhotosSource
 from ..models import MediaItem
 from ..scanner import ScanReport
 from ..storage import REVIEW_STATUSES, ScanStore
@@ -172,6 +174,7 @@ class App:
         add("GET", "/api/scan/events", self._scan_events)
         add("GET", "/api/settings", self._get_settings)
         add("PUT", "/api/settings", self._put_settings)
+        add("POST", "/api/settings/dsm/test", self._test_dsm)
         add("GET", "/api/export", self._export)
 
     def handle(self, request: Request) -> Response:
@@ -376,6 +379,51 @@ class App:
                     value[secret_field] = existing[secret_field]
             self._settings.set(section, value)
         return Response.json({"settings": self._masked_settings()})
+
+    def _test_dsm(self, request: Request, params: dict[str, str]) -> Response:
+        """Validate a DSM connection without persisting anything.
+
+        Accepts the same fields as the ``dsm`` settings section; when the
+        password is omitted or masked, the stored one is used.
+        """
+        body = request.json()
+        if not isinstance(body, dict):
+            raise ApiError(400, "payload must be a JSON object")
+        stored = self._settings.get("dsm", {})
+        stored = stored if isinstance(stored, dict) else {}
+
+        def field(name: str) -> Any:
+            value = body.get(name)
+            if value is None or value == MASKED:
+                return stored.get(name)
+            return value
+
+        host = field("host")
+        account = field("account")
+        folder_id = field("folder_id")
+        if not isinstance(host, str) or not host.strip():
+            raise ApiError(400, "host is required")
+        if not isinstance(account, str) or not account.strip():
+            raise ApiError(400, "account is required")
+        if not isinstance(folder_id, str) or not folder_id.strip():
+            raise ApiError(400, "folder_id is required")
+        password = field("password")
+        https = bool(field("https"))
+
+        client = DsmClient(
+            DsmCredentials(
+                host=host.strip(),
+                account=account.strip(),
+                password=password if isinstance(password, str) else "",
+                use_https=https,
+            )
+        )
+        try:
+            items = SynologyPhotosSource(client, folder_id).list_items()
+        except Exception as exc:  # surface any connection failure to the UI
+            logger.warning("DSM connection test failed: %s", exc)
+            return Response.json({"ok": False, "error": str(exc)})
+        return Response.json({"ok": True, "items": len(items)})
 
     # -- export ------------------------------------------------------------------------
 

@@ -1,7 +1,7 @@
 """DSM integration: official HTTP API client and Synology Photos source (ADR-0007)."""
 
 from .client import DsmApiError, DsmClient, DsmCredentials, Transport
-from .photos import SynologyPhotosSource, parse_browse_response
+from .photos import SynologyPhotosSource, normalize_folder_path, parse_filestation_response
 
 __all__ = [
     "DsmApiError",
@@ -9,5 +9,6 @@ __all__ = [
     "DsmCredentials",
     "Transport",
     "SynologyPhotosSource",
-    "parse_browse_response",
+    "normalize_folder_path",
+    "parse_filestation_response",
 ]

@@ -383,6 +383,90 @@ class TestSettingsEndpoints:
         assert stored["password"] == "hunter2"
         assert stored["host"] == "nas.local"
 
+    def test_dsm_test_requires_fields(self, env):
+        token = setup_admin(env.app)
+        response = post(env.app, "/api/settings/dsm/test", {"host": "nas.local"}, token=token)
+        assert response.status == 400
+
+    def test_dsm_test_reports_success_with_item_count(self, env, monkeypatch):
+        token = setup_admin(env.app)
+
+        class FakeSource:
+            def __init__(self, client, folder_id):
+                self.folder_id = folder_id
+
+            def list_items(self):
+                return ["a", "b", "c"]
+
+        monkeypatch.setattr("spmanager.api.app.SynologyPhotosSource", FakeSource)
+        response = post(
+            env.app,
+            "/api/settings/dsm/test",
+            {"host": "nas.local", "account": "svc", "password": "pw", "folder_id": "photos"},
+            token=token,
+        )
+        assert response.status == 200
+        payload = json.loads(response.body)
+        assert payload == {"ok": True, "items": 3}
+
+    def test_dsm_test_reports_failure_without_raising(self, env, monkeypatch):
+        token = setup_admin(env.app)
+
+        class BrokenSource:
+            def __init__(self, client, folder_id):
+                pass
+
+            def list_items(self):
+                raise RuntimeError("login failed: 403")
+
+        monkeypatch.setattr("spmanager.api.app.SynologyPhotosSource", BrokenSource)
+        response = post(
+            env.app,
+            "/api/settings/dsm/test",
+            {"host": "nas.local", "account": "svc", "password": "pw", "folder_id": "photos"},
+            token=token,
+        )
+        assert response.status == 200
+        payload = json.loads(response.body)
+        assert payload["ok"] is False
+        assert "login failed" in payload["error"]
+
+    def test_dsm_test_uses_stored_password_when_masked(self, env, monkeypatch):
+        token = setup_admin(env.app)
+        put(
+            env.app,
+            "/api/settings",
+            {
+                "dsm": {
+                    "host": "nas.local",
+                    "account": "svc",
+                    "password": "real-pw",
+                    "folder_id": "f",
+                }
+            },
+            token=token,
+        )
+        seen: dict[str, object] = {}
+
+        class RecordingSource:
+            def __init__(self, client, folder_id):
+                seen["host"] = client.credentials.host
+                seen["password"] = client.credentials.password
+                seen["folder"] = folder_id
+
+            def list_items(self):
+                return []
+
+        monkeypatch.setattr("spmanager.api.app.SynologyPhotosSource", RecordingSource)
+        response = post(
+            env.app,
+            "/api/settings/dsm/test",
+            {"host": MASKED, "account": MASKED, "password": MASKED, "folder_id": MASKED},
+            token=token,
+        )
+        assert response.status == 200
+        assert seen == {"host": "nas.local", "password": "real-pw", "folder": "f"}
+
     def test_unknown_section_400(self, env):
         token = setup_admin(env.app)
         response = put(env.app, "/api/settings", {"bogus": {}}, token=token)

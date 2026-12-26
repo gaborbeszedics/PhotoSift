@@ -200,6 +200,7 @@ START_STOP_STATUS = """\
 #!/bin/sh
 # PhotoSift service control (local test build).
 # DSM invokes: start-stop-status {start|stop|status}
+# Manual purge (complete uninstall): start-stop-status purge
 # On DSM 6+ this script already runs as the conf/privilege service user
 # (sc-photosift), so no su/user switching is needed here.
 
@@ -269,11 +270,23 @@ status_service() {
     return 3
 }
 
+purge_service() {
+    # Complete uninstall: stop the service and delete ALL package state
+    # (SQLite databases, admin account, settings, logs). DSM's own uninstall
+    # is deliberately cautious and keeps ${PKG_VAR}; run this manually over
+    # SSH when a clean slate is needed between test runs:
+    #   sudo /var/packages/photosift/scripts/start-stop-status purge
+    stop_service
+    rm -rf "${PKG_VAR}"
+    echo "purged ${PKG_VAR} (all data removed)"
+}
+
 case "$1" in
     start) start_service ;;
     stop) stop_service ;;
     status) status_service ;;
-    *) echo "usage: $0 {start|stop|status}" >&2; exit 1 ;;
+    purge) purge_service ;;
+    *) echo "usage: $0 {start|stop|status|purge}" >&2; exit 1 ;;
 esac
 """
 

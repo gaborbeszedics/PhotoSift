@@ -70,8 +70,12 @@ export const en = {
   dsmAccount: "Account",
   dsmPassword: "Password",
   dsmFolderId: "Photos folder ID",
-  dsmFolderIdHelp: "Album or shared-folder ID from the Synology Photos URL.",
+  dsmFolderIdHelp:
+    "Shared folder name, e.g. \"photos\" (the default Synology Photos library) or any other share.",
   dsmHttps: "Use HTTPS",
+  dsmTest: "Test connection",
+  dsmTestOk: "Connection OK — {count} items found.",
+  dsmTestFailed: "Connection failed.",
   visionEndpoint: "Vision endpoint",
   baseUrl: "Base URL",
   apiKey: "API key (optional)",
@@ -148,8 +152,12 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   dsmAccount: "Fiók",
   dsmPassword: "Jelszó",
   dsmFolderId: "Photos mappaazonosító",
-  dsmFolderIdHelp: "Album vagy megosztott mappa azonosító a Synology Photos URL-jéből.",
+  dsmFolderIdHelp:
+    "Megosztott mappa neve, pl. \"photos\" (az alapértelmezett Synology Photos könyvtár) vagy bármilyen másik megosztás.",
   dsmHttps: "HTTPS használata",
+  dsmTest: "Kapcsolat tesztelése",
+  dsmTestOk: "A kapcsolat működik — {count} elem található.",
+  dsmTestFailed: "A kapcsolat sikertelen.",
   visionEndpoint: "Vision végpont",
   baseUrl: "Alap URL",
   apiKey: "API kulcs (opcionális)",
@@ -183,7 +191,7 @@ export const LOCALES: ReadonlyArray<{ code: string; label: string }> = [
 interface I18nValue {
   locale: string;
   setLocale: (locale: string) => void;
-  t: (key: MessageKey) => string;
+  t: (key: MessageKey, params?: Record<string, string>) => string;
 }
 
 const I18nContext = createContext<I18nValue | null>(null);
@@ -199,7 +207,15 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const t = useCallback(
-    (key: MessageKey): string => catalogs[locale]?.[key] ?? en[key],
+    (key: MessageKey, params?: Record<string, string>): string => {
+      let text = catalogs[locale]?.[key] ?? en[key];
+      if (params) {
+        for (const [name, value] of Object.entries(params)) {
+          text = text.replaceAll(`{${name}}`, value);
+        }
+      }
+      return text;
+    },
     [locale]
   );
 
