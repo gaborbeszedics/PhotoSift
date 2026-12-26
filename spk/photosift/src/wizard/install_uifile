@@ -1,0 +1,6 @@
+[{
+    "step_title": "PhotoSift",
+    "items": [{
+        "desc": "PhotoSift is configured from its web UI after installation.<br><br>Open <b>Package Center → PhotoSift</b> (or browse to the service port) to create the admin account, connect your Synology Photos library, and point it at your LAN vision endpoint if you use one.<br><br>PhotoSift is read-only: it never modifies, moves, or deletes your media."
+    }]
+}]

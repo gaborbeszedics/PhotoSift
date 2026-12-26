@@ -1,0 +1,231 @@
+"""Service entry point: ``python -m spmanager`` (ADR-0013).
+
+Wires the stores, scanner factory, and HTTP server from environment variables
+so the SPK service script stays declarative and this module is testable.
+
+Environment:
+    SPMANAGER_DATA_DIR   directory for SQLite state files (required)
+    SPMANAGER_HOST       bind address (default 0.0.0.0 on NAS, 127.0.0.1 locally)
+    SPMANAGER_PORT       listen port (default 8715; 0 picks a free port)
+    SPMANAGER_DSM_HOST   DSM host for the Photos API (optional; enables scanning)
+    SPMANAGER_DSM_ACCOUNT / SPMANAGER_DSM_PASSWORD
+    SPMANAGER_DSM_FOLDER_ID   Synology Photos album/folder id
+    SPMANAGER_DSM_HTTPS  "0" to use plain HTTP (default: HTTPS)
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import signal
+import sys
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from .api.app import App
+from .api.auth import AuthStore
+from .api.server import AppServer
+from .api.settings import SettingsStore
+from .dsm.client import DsmClient, DsmCredentials
+from .dsm.photos import SynologyPhotosSource
+from .ffmpeg import SubprocessRunner
+from .scanner import IncrementalScanner, ScanReport
+from .scoring import ScoringConfig
+from .storage import ScanStore
+from .vision.analysis import VisionAnalyzer
+from .vision.client import VisionClient, VisionConfig
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_PORT = 8715
+
+
+class EmptySource:
+    """Placeholder source used until the DSM connection is configured.
+
+    Scans complete immediately with an empty report so the service starts
+    cleanly before first-run setup in the web UI.
+    """
+
+    def list_items(self) -> list[Any]:
+        return []
+
+    def scan(self, progress: Callable[..., Any] | None = None) -> ScanReport:
+        return ScanReport()
+
+
+@dataclass(frozen=True)
+class RuntimeConfig:
+    """Resolved service configuration (from environment or explicit mapping)."""
+
+    data_dir: Path
+    host: str
+    port: int
+    dsm_host: str | None = None
+    dsm_account: str | None = None
+    dsm_password: str | None = None
+    dsm_folder_id: str | None = None
+    dsm_https: bool = True
+
+
+def _env_str(env: Mapping[str, str], key: str) -> str | None:
+    value = env.get(key)
+    if value is None or not value.strip():
+        return None
+    return value.strip()
+
+
+def load_config(env: Mapping[str, str] | None = None) -> RuntimeConfig:
+    """Build :class:`RuntimeConfig` from an environment mapping.
+
+    Raises ``ValueError`` when the data directory is missing — the service
+    must never guess where to write state.
+    """
+    source: Mapping[str, str] = env if env is not None else os.environ
+    data_dir_raw = _env_str(source, "SPMANAGER_DATA_DIR")
+    if data_dir_raw is None:
+        raise ValueError("SPMANAGER_DATA_DIR is required")
+
+    host = _env_str(source, "SPMANAGER_HOST") or "0.0.0.0"
+    port_raw = _env_str(source, "SPMANAGER_PORT") or str(DEFAULT_PORT)
+    try:
+        port = int(port_raw)
+    except ValueError as exc:
+        raise ValueError(f"SPMANAGER_PORT must be an integer: {port_raw!r}") from exc
+    if not 0 <= port <= 65535:
+        raise ValueError(f"SPMANAGER_PORT out of range: {port}")
+
+    dsm_host = _env_str(source, "SPMANAGER_DSM_HOST")
+    dsm_account = _env_str(source, "SPMANAGER_DSM_ACCOUNT")
+    dsm_password = _env_str(source, "SPMANAGER_DSM_PASSWORD")
+    dsm_folder_id = _env_str(source, "SPMANAGER_DSM_FOLDER_ID")
+    dsm_https_raw = (_env_str(source, "SPMANAGER_DSM_HTTPS") or "1").lower()
+    dsm_https = dsm_https_raw not in ("0", "false", "no")
+
+    return RuntimeConfig(
+        data_dir=Path(data_dir_raw),
+        host=host,
+        port=port,
+        dsm_host=dsm_host,
+        dsm_account=dsm_account,
+        dsm_password=dsm_password,
+        dsm_folder_id=dsm_folder_id,
+        dsm_https=dsm_https,
+    )
+
+
+def _dsm_configured(config: RuntimeConfig) -> bool:
+    required = (
+        config.dsm_host,
+        config.dsm_account,
+        config.dsm_password,
+        config.dsm_folder_id,
+    )
+    return all(value is not None for value in required)
+
+
+def _build_scanner_factory(
+    config: RuntimeConfig, scan_store: ScanStore, settings_store: SettingsStore
+) -> Callable[[], Any]:
+    """Return a scanner factory; falls back to :class:`EmptySource` pre-config."""
+
+    def factory() -> Any:
+        if not _dsm_configured(config):
+            logger.info("DSM connection not configured; scans are no-ops until setup")
+            return EmptySource()
+
+        credentials = DsmCredentials(
+            host=str(config.dsm_host),
+            account=str(config.dsm_account),
+            password=str(config.dsm_password or ""),
+            use_https=config.dsm_https,
+        )
+        client = DsmClient(credentials)
+        source = SynologyPhotosSource(client, str(config.dsm_folder_id))
+
+        analyzer: VisionAnalyzer | None = None
+        vision = settings_store.get("vision")
+        if isinstance(vision, dict) and vision.get("base_url"):
+            vision_config = VisionConfig(
+                base_url=str(vision["base_url"]),
+                api_key=vision.get("api_key") or None,
+                model=str(vision.get("model", "local-vision-model")),
+            )
+            analyzer = VisionAnalyzer(VisionClient(config=vision_config))
+
+        scoring_config: ScoringConfig | None = None
+        scoring = settings_store.get("scoring")
+        if isinstance(scoring, dict):
+            scoring_config = ScoringConfig(
+                semantic_weight=float(scoring.get("semantic_weight", 0.30)),
+                keep_threshold=float(scoring.get("keep_threshold", 0.65)),
+                review_threshold=float(scoring.get("review_threshold", 0.40)),
+            )
+
+        return IncrementalScanner(
+            source,
+            scan_store,
+            probe_runner=SubprocessRunner(),
+            analyzer=analyzer,
+            scoring_config=scoring_config,
+        )
+
+    return factory
+
+
+def build_app(config: RuntimeConfig) -> tuple[App, list[Any]]:
+    """Create the :class:`App` plus closable stores (for clean shutdown)."""
+    config.data_dir.mkdir(parents=True, exist_ok=True)
+    scan_store = ScanStore(config.data_dir / "scan.db")
+    auth_store = AuthStore(config.data_dir / "auth.db")
+    settings_store = SettingsStore(config.data_dir / "settings.db")
+    app = App(
+        scan_store=scan_store,
+        auth_store=auth_store,
+        settings_store=settings_store,
+        scanner_factory=_build_scanner_factory(config, scan_store, settings_store),
+    )
+    return app, [scan_store, auth_store, settings_store]
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the service until SIGINT/SIGTERM; returns a process exit code."""
+    del argv  # reserved for future subcommands
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
+    try:
+        config = load_config()
+    except ValueError as exc:
+        print(f"photosift: {exc}", file=sys.stderr)
+        return 2
+
+    app, stores = build_app(config)
+    server = AppServer(app, host=config.host, port=config.port)
+    logger.info("PhotoSift listening on %s:%d", config.host, server.port)
+
+    stopping = {"flag": False}
+
+    def _shutdown(signum: int, _frame: Any) -> None:  # noqa: ARG001
+        logger.info("received signal %d; shutting down", signum)
+        stopping["flag"] = True
+
+    signal.signal(signal.SIGINT, _shutdown)
+    signal.signal(signal.SIGTERM, _shutdown)
+
+    server.start()
+    try:
+        while not stopping["flag"]:
+            time.sleep(0.5)
+    finally:
+        server.stop()
+        for store in stores:
+            store.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

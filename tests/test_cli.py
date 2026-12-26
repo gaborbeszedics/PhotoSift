@@ -1,0 +1,142 @@
+"""Tests for the service entry point (``python -m spmanager``, ADR-0013)."""
+
+from __future__ import annotations
+
+import json
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+from spmanager.__main__ import (
+    DEFAULT_PORT,
+    EmptySource,
+    RuntimeConfig,
+    build_app,
+    load_config,
+)
+from spmanager.api.app import App
+from spmanager.api.settings import SettingsStore
+from spmanager.scanner import IncrementalScanner
+from spmanager.storage import ScanStore
+
+BASE_ENV = {"SPMANAGER_DATA_DIR": "/tmp/photosift-test"}
+
+
+def test_load_config_defaults() -> None:
+    config = load_config(BASE_ENV)
+    assert config.data_dir == Path("/tmp/photosift-test")
+    assert config.host == "0.0.0.0"
+    assert config.port == DEFAULT_PORT
+    assert config.dsm_host is None
+    assert config.dsm_https is True
+
+
+def test_load_config_full() -> None:
+    env = {
+        **BASE_ENV,
+        "SPMANAGER_HOST": "127.0.0.1",
+        "SPMANAGER_PORT": "9000",
+        "SPMANAGER_DSM_HOST": "nas.local",
+        "SPMANAGER_DSM_ACCOUNT": "svc",
+        "SPMANAGER_DSM_PASSWORD": "secret",
+        "SPMANAGER_DSM_FOLDER_ID": "album-1",
+        "SPMANAGER_DSM_HTTPS": "0",
+    }
+    config = load_config(env)
+    assert config.host == "127.0.0.1"
+    assert config.port == 9000
+    assert config.dsm_host == "nas.local"
+    assert config.dsm_folder_id == "album-1"
+    assert config.dsm_https is False
+
+
+def test_load_config_requires_data_dir() -> None:
+    with pytest.raises(ValueError, match="SPMANAGER_DATA_DIR"):
+        load_config({})
+
+
+def test_load_config_rejects_bad_port() -> None:
+    with pytest.raises(ValueError, match="SPMANAGER_PORT"):
+        load_config({**BASE_ENV, "SPMANAGER_PORT": "not-a-number"})
+    with pytest.raises(ValueError, match="SPMANAGER_PORT"):
+        load_config({**BASE_ENV, "SPMANAGER_PORT": "70000"})
+
+
+def test_load_config_blank_values_are_none() -> None:
+    env = {**BASE_ENV, "SPMANAGER_DSM_HOST": "   "}
+    config = load_config(env)
+    assert config.dsm_host is None
+
+
+def test_scanner_factory_falls_back_to_empty_source(tmp_path: Path) -> None:
+    config = RuntimeConfig(data_dir=tmp_path, host="127.0.0.1", port=0)
+    settings_store = SettingsStore(tmp_path / "settings.db")
+    scan_store = ScanStore(tmp_path / "scan.db")
+    try:
+        from spmanager.__main__ import _build_scanner_factory
+
+        factory = _build_scanner_factory(config, scan_store, settings_store)
+        scanner = factory()
+        assert isinstance(scanner, EmptySource)
+        report = scanner.scan()
+        assert report.total_items == 0
+    finally:
+        scan_store.close()
+        settings_store.close()
+
+
+def test_scanner_factory_builds_incremental_scanner(tmp_path: Path) -> None:
+    from spmanager.__main__ import _build_scanner_factory
+
+    config = RuntimeConfig(
+        data_dir=tmp_path,
+        host="127.0.0.1",
+        port=0,
+        dsm_host="nas.local",
+        dsm_account="svc",
+        dsm_password="secret",
+        dsm_folder_id="album-1",
+    )
+    settings_store = SettingsStore(tmp_path / "settings.db")
+    settings_store.set("vision", {"base_url": "http://vision.lan:8080/v1", "model": "m1"})
+    settings_store.set("scoring", {"semantic_weight": 0.4, "keep_threshold": 0.7})
+    scan_store = ScanStore(tmp_path / "scan.db")
+    try:
+        factory = _build_scanner_factory(config, scan_store, settings_store)
+        scanner = factory()
+        assert isinstance(scanner, IncrementalScanner)
+        # Scoring config was picked up from settings.
+        assert scanner._scoring_config.semantic_weight == 0.4
+        assert scanner._scoring_config.keep_threshold == 0.7
+    finally:
+        scan_store.close()
+        settings_store.close()
+
+
+def test_build_app_creates_stores_and_serves_health(tmp_path: Path) -> None:
+    from spmanager.api.server import AppServer
+
+    config = RuntimeConfig(data_dir=tmp_path / "data", host="127.0.0.1", port=0)
+    app, stores = build_app(config)
+    assert isinstance(app, App)
+    server = AppServer(app, host=config.host, port=0)
+    try:
+        with server:
+            url = f"http://127.0.0.1:{server.port}/api/health"
+            with urllib.request.urlopen(url, timeout=5) as response:  # noqa: S310
+                payload = json.loads(response.read().decode("utf-8"))
+            assert payload == {"status": "ok"}
+    finally:
+        for store in stores:
+            store.close()
+    assert (tmp_path / "data" / "scan.db").exists()
+    assert (tmp_path / "data" / "auth.db").exists()
+    assert (tmp_path / "data" / "settings.db").exists()
+
+
+def test_main_rejects_missing_data_dir(monkeypatch: pytest.MonkeyPatch) -> None:
+    from spmanager.__main__ import main
+
+    monkeypatch.delenv("SPMANAGER_DATA_DIR", raising=False)
+    assert main([]) == 2

@@ -5,8 +5,8 @@ All questions that must be resolved before or during implementation. Status: `op
 
 | ID | Question | Area | Status | Notes |
 |---|---|---|---|---|
-| Q01 | Exact spksrc architecture name(s) for target x86_64 DSM 7.x NAS models | Packaging | open | Verify against docs.synocommunity.com model↔architecture reference before writing the package Makefile |
-| Q02 | FFmpeg strategy: bundle static build vs. depend on community FFmpeg package | Packaging | open | Bundling = self-contained but larger SPK; dependency = cleaner but install-order coupling |
+| Q01 | Exact spksrc architecture name(s) for target x86_64 DSM 7.x NAS models | Packaging | decided | Pure-Python package → `override ARCH=noarch`, one universal SPK — [ADR-0013](decisions/ADR-0013-spk-packaging.md) |
+| Q02 | FFmpeg strategy: bundle static build vs. depend on community FFmpeg package | Packaging | decided | Depend on community `ffmpeg7` SPK via `SPK_DEPENDS`; never bundled — [ADR-0013](decisions/ADR-0013-spk-packaging.md) |
 | Q03 | Python version & wheel strategy for cross-compiled backend | Packaging | decided | Python 3.11 baseline; wheel-only native deps — [ADR-0009](decisions/ADR-0009-python-baseline.md); verify against current spksrc definitions |
 | Q04 | Which vision model(s) to document/recommend for the inference endpoint | AI | open | Must be OpenAI-compatible vision; local-first recommendation; model-agnostic adapter |
 | Q05 | Auth & network model between NAS package and vision endpoint | AI / Security | open | API key in package config; LAN-only recommendation; TLS considerations |
@@ -14,10 +14,10 @@ All questions that must be resolved before or during implementation. Status: `op
 | Q07 | Default scoring thresholds & weights; calibration methodology | Scoring | open | Draft in docs/04; needs real-library calibration |
 | Q08 | Synology Photos API endpoints to use (list/thumbnail/metadata); API vs. filesystem traversal split | Integration | decided | v1: official DSM HTTP API only — [ADR-0007](decisions/ADR-0007-media-source-api-first.md); filesystem path (any shared folder) is a future user-selectable option; reference: zeichensatz/SynologyPhotosAPI |
 | Q09 | Tag/album write-back into Synology Photos — ever? | Integration | deferred | Explicitly out of v1 scope; opt-in future extension |
-| Q10 | Web UI port allocation & DSM reverse-proxy integration | Packaging / UI | open | Must avoid Synology-used ports (see SynoCommunity port reference) |
+| Q10 | Web UI port allocation & DSM reverse-proxy integration | Packaging / UI | decided | `SERVICE_PORT = 8715` (free on DSM 7.x, matches dev/E2E); reverse proxy later — [ADR-0013](decisions/ADR-0013-spk-packaging.md) |
 | Q11 | Authentication for the web UI (DSM account? local users? token?) | Security | decided | v1: local auth + session token; DSM SSO planned follow-up — [ADR-0010](decisions/ADR-0010-ui-auth-and-i18n.md) |
 | Q12 | Incremental detection mechanism: Synology API events vs. polling (mtime/size/hash) | Integration | decided | Polling only in v1; event-driven is a future option — [ADR-0008](decisions/ADR-0008-incremental-polling.md) |
-| Q13 | Service user & permission model (which DSM user/group, shared space ACLs) | Packaging | open | Follow SynoCommunity permission conventions |
+| Q13 | Service user & permission model (which DSM user/group, shared space ACLs) | Packaging | decided | `SERVICE_USER = auto` (DSM 7 convention); no shared-folder ACLs needed — read-only via API — [ADR-0013](decisions/ADR-0013-spk-packaging.md) |
 | Q14 | UI language support: English-only vs. i18n (incl. Hungarian) | UI | decided | EN + HU at launch, i18n-ready for community languages — [ADR-0010](decisions/ADR-0010-ui-auth-and-i18n.md) |
 | Q15 | HEIC/large-file handling strategy on NAS (decode cost, thumbnail reuse) | Technical | open | Reuse Synology Photos thumbnails where possible |
 | Q16 | Duplicate clustering scale: pHash index size & performance for 100k+ items | Technical | open | Needs benchmark on realistic library sizes |
@@ -39,6 +39,5 @@ All questions that must be resolved before or during implementation. Status: `op
 | D07 | Incremental detection: polling only in v1; events as future option | [ADR-0008](decisions/ADR-0008-incremental-polling.md) |
 | D08 | Python 3.11 baseline; wheel-only native dependencies | [ADR-0009](decisions/ADR-0009-python-baseline.md) |
 | D09 | UI auth: local first, DSM SSO later; i18n: EN + HU at launch | [ADR-0010](decisions/ADR-0010-ui-auth-and-i18n.md) |
-| D10 | Community funding via GitHub Sponsors only | [ADR-0011](decisions/ADR-0011-community-funding.md) |
-| D11 | Backend API built on the Python standard library (no web framework) | [ADR-0012](decisions/ADR-0012-backend-api-stdlib.md) |
+| D10 | Community funding via GitHub Sponsors only | [ADR-0011](decisions/ADR-0011-community-funding.md) || D12 | SPK packaging: noarch, ffmpeg7 SPK dependency, port 8715, `SERVICE_USER = auto`, minimal wizard | [ADR-0013](decisions/ADR-0013-spk-packaging.md) || D11 | Backend API built on the Python standard library (no web framework) | [ADR-0012](decisions/ADR-0012-backend-api-stdlib.md) |
 | D05 | Repository name & license: PhotoSift (renamed from SynologyPhotosManager), MIT | [ADR-0005](decisions/ADR-0005-repository-and-license.md) |

@@ -17,3 +17,4 @@ Michael Nygard's ADR pattern.
 | [0010](ADR-0010-ui-auth-and-i18n.md) | Web UI authentication (local first, SSO later) and i18n (EN+HU at launch) | Accepted |
 | [0011](ADR-0011-community-funding.md) | Community funding via GitHub Sponsors | Accepted |
 | [0012](ADR-0012-backend-api-stdlib.md) | Backend API built on the Python standard library | Accepted |
+| [0013](ADR-0013-spk-packaging.md) | SPK packaging: noarch, ffmpeg7 dependency, port 8715, auto service user | Accepted |

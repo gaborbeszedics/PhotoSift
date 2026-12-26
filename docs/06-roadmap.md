@@ -88,10 +88,20 @@ Delivered in three committed sub-steps: **3a backend API → 3b frontend → 3c 
 
 ## Phase 4 — SPK packaging
 
-- spksrc package directory: Makefile, INFO, service scripts, PLIST, wizard (Q01, Q02, Q03, Q13).
-- Build in Docker dev environment; install/upgrade/uninstall tested on a real DSM 7.x NAS.
+- [x] Packaging decisions settled: noarch, `ffmpeg7` SPK dependency, port 8715,
+      `SERVICE_USER = auto`, minimal wizard (Q01, Q02, Q10, Q13) —
+      [ADR-0013](decisions/ADR-0013-spk-packaging.md).
+- [x] Service entry point `spmanager/__main__.py`: env-driven configuration
+      (`SPMANAGER_DATA_DIR`/`HOST`/`PORT`, optional `SPMANAGER_DSM_*`), graceful
+      pre-config fallback (empty source until DSM connection is set up), tested.
+- [x] spksrc package directory `spk/photosift/`: Makefile (INFO is generated from it by
+      the build), `src/service-setup.sh`, minimal install/upgrade wizard, placeholder icon.
+- [x] Static package validation tests (ADR-0006): Makefile variables, service script
+      contract, wizard JSON validity, PNG signature — 25 tests.
+- [ ] Build in Docker dev environment; install/upgrade/uninstall tested on a real DSM 7.x NAS
+      (deferred to Phase 5 — requires spksrc toolchain + target hardware).
 - **Exit criteria:** SPK installs cleanly from a local build; service survives reboot;
-  uninstall leaves no residue outside `@appdata`.
+  uninstall leaves no residue outside `@appdata`. *(NAS verification deferred to Phase 5.)*
 
 ## Phase 5 — SynoCommunity publication
 
