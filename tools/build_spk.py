@@ -310,15 +310,23 @@ HOOK_SCRIPTS = {
         "# On uninstall, optionally back up the package data directory before DSM\n"
         "# removes it. The ``wizard_keep_data`` variable comes from the checkbox in\n"
         "# WIZARD_UIFILES/uninstall_uifile (DSM exports wizard keys as env vars).\n"
+        "# This script must NEVER fail the uninstall: every step is best-effort and\n"
+        "# the script always exits 0.\n"
         'PKG_VAR="${SYNOPKG_PKGVAR:-/var/packages/photosift/var}"\n'
-        'BACKUP_ROOT="/volume1/@appdata/photosift-backup"\n'
+        "# Back up next to the package volume when possible, else fall back to /volume1.\n"
+        'BACKUP_ROOT="${SYNOPKG_PKGDEST_VOL:-/volume1}/@appdata/photosift-backup"\n'
+        'LOG="${SYNOPKG_TEMP_LOGFILE:-/tmp/photosift-preuninst.log}"\n'
+        'log() { echo "$1" >>"${LOG}" 2>/dev/null || true; }\n'
         'if [ "${SYNOPKG_PKG_STATUS}" = "UNINSTALL" ] && [ "${wizard_keep_data}" = "true" ]; then\n'
-        '    STAMP="$(date +%Y%m%d-%H%M%S)"\n'
+        '    STAMP="$(date +%Y%m%d-%H%M%S 2>/dev/null)"\n'
         '    DEST="${BACKUP_ROOT}/photosift-${STAMP}"\n'
-        '    mkdir -p "${DEST}" \\\n'
-        '        && cp -a "${PKG_VAR}/." "${DEST}/" \\\n'
-        '        && echo "PhotoSift data backed up to ${DEST}" \\\n'
-        '        || echo "WARNING: PhotoSift data backup failed; data will be removed"'
+        '    if mkdir -p "${DEST}" 2>/dev/null \\\n'
+        '        && cp -a "${PKG_VAR}/." "${DEST}/" 2>/dev/null; then\n'
+        '        log "PhotoSift data backed up to ${DEST}"\n'
+        "    else\n"
+        '        log "WARNING: PhotoSift data backup failed; data will be removed"\n'
+        '        rm -rf "${DEST}" 2>/dev/null || true\n'
+        "    fi\n"
         "fi\n"
         "exit 0\n"
     ),
