@@ -28,8 +28,15 @@ def test_load_config_defaults() -> None:
     assert config.data_dir == Path("/tmp/photosift-test")
     assert config.host == "0.0.0.0"
     assert config.port == DEFAULT_PORT
+    assert config.web_dir is None
     assert config.dsm_host is None
     assert config.dsm_https is True
+
+
+def test_load_config_web_dir() -> None:
+    env = {**BASE_ENV, "SPMANAGER_WEB_DIR": "/var/packages/photosift/target/share/photosift/web"}
+    config = load_config(env)
+    assert config.web_dir == Path("/var/packages/photosift/target/share/photosift/web")
 
 
 def test_load_config_full() -> None:

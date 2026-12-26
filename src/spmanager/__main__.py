@@ -7,6 +7,8 @@ Environment:
     SPMANAGER_DATA_DIR   directory for SQLite state files (required)
     SPMANAGER_HOST       bind address (default 0.0.0.0 on NAS, 127.0.0.1 locally)
     SPMANAGER_PORT       listen port (default 8715; 0 picks a free port)
+    SPMANAGER_WEB_DIR    built web UI directory (optional; when set, the
+                         server serves it for non-/api paths with SPA fallback)
     SPMANAGER_DSM_HOST   DSM host for the Photos API (optional; enables scanning)
     SPMANAGER_DSM_ACCOUNT / SPMANAGER_DSM_PASSWORD
     SPMANAGER_DSM_FOLDER_ID   Synology Photos album/folder id
@@ -64,6 +66,7 @@ class RuntimeConfig:
     data_dir: Path
     host: str
     port: int
+    web_dir: Path | None = None
     dsm_host: str | None = None
     dsm_account: str | None = None
     dsm_password: str | None = None
@@ -105,10 +108,13 @@ def load_config(env: Mapping[str, str] | None = None) -> RuntimeConfig:
     dsm_https_raw = (_env_str(source, "SPMANAGER_DSM_HTTPS") or "1").lower()
     dsm_https = dsm_https_raw not in ("0", "false", "no")
 
+    web_dir_raw = _env_str(source, "SPMANAGER_WEB_DIR")
+
     return RuntimeConfig(
         data_dir=Path(data_dir_raw),
         host=host,
         port=port,
+        web_dir=Path(web_dir_raw) if web_dir_raw is not None else None,
         dsm_host=dsm_host,
         dsm_account=dsm_account,
         dsm_password=dsm_password,
@@ -204,7 +210,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     app, stores = build_app(config)
-    server = AppServer(app, host=config.host, port=config.port)
+    server = AppServer(app, host=config.host, port=config.port, web_dir=config.web_dir)
     logger.info("PhotoSift listening on %s:%d", config.host, server.port)
 
     stopping = {"flag": False}

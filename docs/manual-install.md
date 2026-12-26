@@ -105,6 +105,26 @@ Useful paths on the NAS (SSH):
 
 ## Troubleshooting
 
+Debugging a running install over SSH is the fastest path to an answer:
+
+```bash
+# Is the service process alive?
+ps | grep spmanager
+sudo /var/packages/photosift/scripts/start-stop-status status
+
+# What did the service log? (startup errors, tracebacks)
+cat /var/packages/photosift/var/photosift.log
+
+# What does DSM's package manager say about install/upgrade steps?
+tail -50 /var/log/packages/photosift.log
+
+# Does the API answer locally on the NAS?
+wget -qO- http://127.0.0.1:8715/api/health
+```
+
+- **`{"error": "not found"}` on the root URL** — the service runs but was
+  built without web UI serving (older builds). Current builds serve the UI
+  from the same port; rebuild and upgrade.
 - **"Unable to install PhotoSift because it runs with root privileges"** —
   the `.spk` you uploaded was built without `conf/privilege` (older builder
   versions). Rebuild with the current `tools/build_spk.py`, which embeds the

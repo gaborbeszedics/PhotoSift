@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import threading
 import urllib.error
@@ -182,6 +183,105 @@ def test_scan_and_sse_over_socket(tmp_path: Path):
         assert "event: status" in decoded
         assert "event: item" in decoded
         assert "event: done" in decoded
+    scan_store.close()
+    auth_store.close()
+    settings_store.close()
+
+
+# -- static web UI serving ---------------------------------------------------
+
+
+@pytest.fixture
+def web_root(tmp_path: Path) -> Path:
+    root = tmp_path / "web"
+    (root / "assets").mkdir(parents=True)
+    (root / "index.html").write_text("<html>photosift</html>", encoding="utf-8")
+    (root / "assets" / "app.js").write_text("console.log(1)", encoding="utf-8")
+    return root
+
+
+@contextlib.contextmanager
+def make_static_server(tmp_path: Path, web_root: Path):
+    scan_store = ScanStore(tmp_path / "scan2.db")
+    auth_store = AuthStore(tmp_path / "auth2.db")
+    settings_store = SettingsStore(tmp_path / "settings2.db")
+    app = App(
+        scan_store=scan_store,
+        auth_store=auth_store,
+        settings_store=settings_store,
+        scanner_factory=TinyScanner,
+    )
+    srv = AppServer(app, host="127.0.0.1", port=0, web_dir=web_root)
+    srv.start()
+    yield srv, scan_store, auth_store, settings_store
+    srv.stop()
+    scan_store.close()
+    auth_store.close()
+    settings_store.close()
+
+
+def get_static(srv, path: str) -> tuple[int, bytes, dict[str, str]]:
+    req = urllib.request.Request(f"http://127.0.0.1:{srv.port}{path}")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as response:
+            return response.status, response.read(), dict(response.headers)
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read(), dict(exc.headers)
+
+
+def test_root_serves_index_html(tmp_path: Path, web_root: Path):
+    with make_static_server(tmp_path, web_root) as (srv, *_):
+        status, body, headers = get_static(srv, "/")
+        assert status == 200
+        assert body == b"<html>photosift</html>"
+        assert headers["Content-Type"].startswith("text/html")
+
+
+def test_asset_served_with_content_type(tmp_path: Path, web_root: Path):
+    with make_static_server(tmp_path, web_root) as (srv, *_):
+        status, body, headers = get_static(srv, "/assets/app.js")
+        assert status == 200
+        assert body == b"console.log(1)"
+        assert "javascript" in headers["Content-Type"]
+
+
+def test_unknown_path_falls_back_to_index_html(tmp_path: Path, web_root: Path):
+    with make_static_server(tmp_path, web_root) as (srv, *_):
+        status, body, _ = get_static(srv, "/some/spa/route")
+        assert status == 200
+        assert body == b"<html>photosift</html>"
+
+
+def test_api_paths_still_reach_the_app(tmp_path: Path, web_root: Path):
+    with make_static_server(tmp_path, web_root) as (srv, *_):
+        status, body, _ = get_static(srv, "/api/health")
+        assert status == 200
+        assert json.loads(body) == {"status": "ok"}
+
+
+def test_path_traversal_is_blocked(tmp_path: Path, web_root: Path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("top secret", encoding="utf-8")
+    with make_static_server(tmp_path, web_root) as (srv, *_):
+        status, body, _ = get_static(srv, "/../secret.txt")
+        # Either the SPA fallback (index.html) or a 404 — never the secret.
+        assert b"top secret" not in body
+
+
+def test_without_web_dir_api_only(tmp_path: Path):
+    scan_store = ScanStore(tmp_path / "scan3.db")
+    auth_store = AuthStore(tmp_path / "auth3.db")
+    settings_store = SettingsStore(tmp_path / "settings3.db")
+    app = App(
+        scan_store=scan_store,
+        auth_store=auth_store,
+        settings_store=settings_store,
+        scanner_factory=TinyScanner,
+    )
+    with AppServer(app, host="127.0.0.1", port=0) as srv:
+        status, body, _ = get_static(srv, "/")
+        assert status == 404
+        assert json.loads(body) == {"error": "not found"}
     scan_store.close()
     auth_store.close()
     settings_store.close()
