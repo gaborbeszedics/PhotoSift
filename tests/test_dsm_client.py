@@ -109,3 +109,27 @@ def test_logout_without_login_is_noop():
     client, transport = make_client({})
     client.logout()
     assert transport.calls == []
+
+
+class ForbiddenTransport:
+    """Mimics UrllibTransport rejecting a request with HTTP 403."""
+
+    def get_json(self, url, params):  # noqa: ANN001, ANN202
+        raise DsmApiError(f"request to {url} failed: HTTP Error 403")
+
+
+def test_login_403_explains_two_factor_limitation():
+    client = DsmClient(
+        DsmCredentials(host="nas.example", account="u", password="p"),
+        transport=ForbiddenTransport(),
+    )
+    with pytest.raises(DsmApiError, match="two-factor"):
+        client.login()
+
+
+def test_non_login_403_stays_generic():
+    client, _ = make_client(LOGIN_OK)
+    client._sid = "7"  # noqa: SLF001 — test wiring
+    client.transport = ForbiddenTransport()  # noqa: SLF001 — test wiring
+    with pytest.raises(DsmApiError, match="HTTP Error 403"):
+        client.api_call("SYNO.Foo", "1", "list")

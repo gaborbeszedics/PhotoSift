@@ -100,6 +100,11 @@ exported by the service script; values saved in the UI take precedence.
 Until a complete connection is configured, scans finish immediately with an
 empty report (0 items) — this is expected pre-setup behavior, not an error.
 
+**Important: the account must not use two-factor authentication.** The DSM web
+API cannot perform 2FA logins and rejects them with HTTP 403. Create a
+dedicated local account without 2FA (Control Panel → User & Group), grant it
+read access to the Photos shared folder, and use those credentials here.
+
 Useful paths on the NAS (SSH):
 
 | What | Path |

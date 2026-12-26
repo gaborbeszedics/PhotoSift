@@ -19,6 +19,14 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+#: Hint shown when DSM rejects the login with HTTP 403 — almost always a
+#: two-factor-authentication-protected account, which the webapi cannot use.
+_TWO_FA_HINT = (
+    "HTTP 403: the DSM web API does not support two-factor authentication. "
+    "Create a dedicated local account without 2FA (Control Panel > User & "
+    "Group), grant it access to the Photos shared folder, and use it here."
+)
+
 
 class DsmApiError(RuntimeError):
     """Raised when a DSM API call fails or reports an error."""
@@ -50,6 +58,8 @@ class UrllibTransport:
         try:
             with urllib.request.urlopen(full_url, timeout=30) as response:  # noqa: S310
                 body = response.read().decode("utf-8")
+        except urllib.error.HTTPError as exc:
+            raise DsmApiError(f"request to {url} failed: HTTP Error {exc.code}") from exc
         except (urllib.error.URLError, OSError) as exc:
             raise DsmApiError(f"request to {url} failed: {exc}") from exc
         try:
@@ -78,18 +88,23 @@ class DsmClient:
         return f"{scheme}://{host}{port_part}"
 
     def login(self) -> None:
-        payload = self.transport.get_json(
-            f"{self.base_url}/webapi/auth.cgi",
-            {
-                "api": "SYNO.API.Auth",
-                "version": "3",
-                "method": "login",
-                "account": self.credentials.account,
-                "passwd": self.credentials.password,
-                "session": "spmanager",
-                "format": "sid",
-            },
-        )
+        try:
+            payload = self.transport.get_json(
+                f"{self.base_url}/webapi/auth.cgi",
+                {
+                    "api": "SYNO.API.Auth",
+                    "version": "3",
+                    "method": "login",
+                    "account": self.credentials.account,
+                    "passwd": self.credentials.password,
+                    "session": "spmanager",
+                    "format": "sid",
+                },
+            )
+        except DsmApiError as exc:
+            if "HTTP Error 403" in str(exc):
+                raise DsmApiError(f"login failed: {_TWO_FA_HINT}") from exc
+            raise
         data: dict[str, Any] = payload.get("data") or {}
         sid = data.get("sid")
         if not payload.get("success") or not sid:
