@@ -250,6 +250,8 @@ def test_start_stop_status_script_contract() -> None:
     assert "SPMANAGER_DATA_DIR" in script
     # The service must serve the built web UI from the same origin as the API.
     assert "SPMANAGER_WEB_DIR" in script
+    # The service log path is exposed so the web UI can show live logs.
+    assert "SPMANAGER_LOG_FILE" in script
     # The service must fail fast with a clear message if the python314 runtime
     # is missing (local builds do not declare install_dep_packages).
     assert "python3 not found" in script

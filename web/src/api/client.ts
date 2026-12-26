@@ -146,6 +146,11 @@ export class ApiClient {
     return this.request("POST", "/api/settings/dsm/test", values);
   }
 
+  /** Tail of the service log file (empty when running outside the SPK wrapper). */
+  getLogs(lines = 200): Promise<{ lines: string[]; path?: string; note?: string }> {
+    return this.request("GET", `/api/logs?lines=${lines}`);
+  }
+
   /**
    * Download the CSV export as a Blob. The backend authenticates via the
    * ``Authorization`` header only, so a plain link would always get 401 —

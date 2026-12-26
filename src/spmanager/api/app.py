@@ -12,6 +12,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import asdict
+from pathlib import Path
 from typing import Any, Protocol
 
 from ..dsm.client import DsmClient, DsmCredentials
@@ -48,6 +49,25 @@ class Scannable(Protocol):
 
 def _sse_event(event_type: str, data: Any) -> bytes:
     return f"event: {event_type}\ndata: {json.dumps(data)}\n\n".encode()
+
+
+def _tail_lines(path: Path, count: int, chunk_size: int = 8192) -> list[str]:
+    """Return the last ``count`` lines of a text file without loading it all.
+
+    Reads backwards in chunks so large service logs stay cheap to serve.
+    """
+    with path.open("rb") as handle:
+        handle.seek(0, 2)
+        position = handle.tell()
+        collected: list[str] = []
+        while position > 0 and len(collected) <= count:
+            read_size = min(chunk_size, position)
+            position -= read_size
+            handle.seek(position)
+            chunk = handle.read(read_size).decode("utf-8", errors="replace")
+            lines = chunk.splitlines()
+            collected = lines + collected
+    return collected[-count:]
 
 
 class ScanService:
@@ -147,10 +167,12 @@ class App:
         auth_store: AuthStore,
         settings_store: SettingsStore,
         scanner_factory: Callable[[], Scannable],
+        log_file: Path | None = None,
     ) -> None:
         self._scan_store = scan_store
         self._auth = auth_store
         self._settings = settings_store
+        self._log_file = log_file
         self.scan_service = ScanService(scanner_factory)
         self._router = Router()
         self._register_routes()
@@ -175,6 +197,7 @@ class App:
         add("GET", "/api/settings", self._get_settings)
         add("PUT", "/api/settings", self._put_settings)
         add("POST", "/api/settings/dsm/test", self._test_dsm)
+        add("GET", "/api/logs", self._logs)
         add("GET", "/api/export", self._export)
 
     def handle(self, request: Request) -> Response:
@@ -431,6 +454,28 @@ class App:
             logger.warning("DSM connection test failed: %s", exc)
             return Response.json({"ok": False, "error": str(exc)})
         return Response.json({"ok": True, "items": len(items)})
+
+    # -- logs --------------------------------------------------------------------------
+
+    def _logs(self, request: Request, params: dict[str, str]) -> Response:
+        """Serve the tail of the service log file for the web UI.
+
+        Returns an empty list when no log file is configured or it does not
+        exist yet (e.g. running outside the SPK service wrapper).
+        """
+        raw = request.query.get("lines", "200")
+        try:
+            count = max(1, min(int(raw), 2000))
+        except ValueError:
+            raise ApiError(400, "lines must be an integer") from None
+        if self._log_file is None or not self._log_file.is_file():
+            return Response.json({"lines": [], "note": "no log file available"})
+        try:
+            lines = _tail_lines(self._log_file, count)
+        except OSError as exc:
+            logger.warning("failed to read log file: %s", exc)
+            return Response.json({"lines": [], "note": f"unreadable: {exc}"})
+        return Response.json({"lines": lines, "path": str(self._log_file)})
 
     # -- export ------------------------------------------------------------------------
 

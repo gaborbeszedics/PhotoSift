@@ -19,7 +19,7 @@ import { useState, type ReactNode } from "react";
 
 import { LOCALES, useI18n } from "../i18n";
 
-export type ViewName = "dashboard" | "browser" | "item" | "settings";
+export type ViewName = "dashboard" | "browser" | "item" | "settings" | "logs";
 
 interface LayoutProps {
   activeView: ViewName;
@@ -37,7 +37,13 @@ export default function Layout({
   const { t, locale, setLocale } = useI18n();
   const [langAnchor, setLangAnchor] = useState<HTMLElement | null>(null);
   const tabIndex =
-    activeView === "settings" ? 2 : activeView === "browser" || activeView === "item" ? 1 : 0;
+    activeView === "logs"
+      ? 3
+      : activeView === "settings"
+        ? 2
+        : activeView === "browser" || activeView === "item"
+          ? 1
+          : 0;
 
   return (
     <Box sx={{ minHeight: "100vh", bgcolor: "background.default" }}>
@@ -97,13 +103,14 @@ export default function Layout({
           scrollButtons="auto"
           allowScrollButtonsMobile
           onChange={(_, index: number) => {
-            const views: ViewName[] = ["dashboard", "browser", "settings"];
+            const views: ViewName[] = ["dashboard", "browser", "settings", "logs"];
             onNavigate(views[index]);
           }}
         >
           <Tab label={t("navDashboard")} />
           <Tab label={t("navBrowser")} />
           <Tab label={t("navSettings")} />
+          <Tab label={t("navLogs")} />
         </Tabs>
       </AppBar>
       <Container maxWidth="lg" sx={{ py: { xs: 2, sm: 3 }, px: { xs: 1.5, sm: 3 } }}>

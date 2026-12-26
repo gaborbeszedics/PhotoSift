@@ -39,6 +39,12 @@ def test_load_config_web_dir() -> None:
     assert config.web_dir == Path("/var/packages/photosift/target/share/photosift/web")
 
 
+def test_load_config_log_file() -> None:
+    env = {**BASE_ENV, "SPMANAGER_LOG_FILE": "/var/packages/photosift/var/photosift.log"}
+    config = load_config(env)
+    assert config.log_file == Path("/var/packages/photosift/var/photosift.log")
+
+
 def test_load_config_full() -> None:
     env = {
         **BASE_ENV,

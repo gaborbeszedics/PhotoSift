@@ -70,6 +70,7 @@ class RuntimeConfig:
     host: str
     port: int
     web_dir: Path | None = None
+    log_file: Path | None = None
     dsm_host: str | None = None
     dsm_account: str | None = None
     dsm_password: str | None = None
@@ -112,12 +113,14 @@ def load_config(env: Mapping[str, str] | None = None) -> RuntimeConfig:
     dsm_https = dsm_https_raw not in ("0", "false", "no")
 
     web_dir_raw = _env_str(source, "SPMANAGER_WEB_DIR")
+    log_file_raw = _env_str(source, "SPMANAGER_LOG_FILE")
 
     return RuntimeConfig(
         data_dir=Path(data_dir_raw),
         host=host,
         port=port,
         web_dir=Path(web_dir_raw) if web_dir_raw is not None else None,
+        log_file=Path(log_file_raw) if log_file_raw is not None else None,
         dsm_host=dsm_host,
         dsm_account=dsm_account,
         dsm_password=dsm_password,
@@ -244,6 +247,7 @@ def build_app(config: RuntimeConfig) -> tuple[App, list[Any]]:
         auth_store=auth_store,
         settings_store=settings_store,
         scanner_factory=_build_scanner_factory(config, scan_store, settings_store),
+        log_file=config.log_file,
     )
     return app, [scan_store, auth_store, settings_store]
 

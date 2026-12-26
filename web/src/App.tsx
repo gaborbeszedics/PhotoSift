@@ -6,6 +6,7 @@ import AuthGate from "./pages/AuthGate";
 import Browser from "./pages/Browser";
 import Dashboard from "./pages/Dashboard";
 import ItemDetail from "./pages/ItemDetail";
+import LogsPage from "./pages/LogsPage";
 import SettingsPage from "./pages/SettingsPage";
 
 export interface View {
@@ -67,6 +68,7 @@ export default function App() {
         />
       )}
       {view.name === "settings" && <SettingsPage client={client} />}
+      {view.name === "logs" && <LogsPage client={client} />}
     </Layout>
   );
 }

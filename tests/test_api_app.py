@@ -508,6 +508,50 @@ class TestSettingsEndpoints:
         assert response.status == 400
 
 
+class TestLogsEndpoint:
+    """``GET /api/logs`` serves the tail of the service log file."""
+
+    def _app_with_log(self, tmp_path: Path, content: str | None) -> App:
+        app = App(
+            scan_store=ScanStore(tmp_path / "scan.db"),
+            auth_store=AuthStore(tmp_path / "auth.db"),
+            settings_store=SettingsStore(tmp_path / "settings.db"),
+            scanner_factory=lambda: FakeScanner(),
+            log_file=tmp_path / "photosift.log" if content is not None else None,
+        )
+        if content is not None:
+            (tmp_path / "photosift.log").write_text(content, encoding="utf-8")
+        return app
+
+    def test_returns_tail_lines(self, tmp_path):
+        app = self._app_with_log(tmp_path, "\n".join(f"line {i}" for i in range(10)))
+        token = setup_admin(app)
+        response = get(app, "/api/logs", token=token, query="lines=3")
+        assert response.status == 200
+        payload = json.loads(response.body)
+        assert payload["lines"] == ["line 7", "line 8", "line 9"]
+
+    def test_missing_file_returns_empty(self, tmp_path):
+        app = self._app_with_log(tmp_path, None)
+        token = setup_admin(app)
+        response = get(app, "/api/logs", token=token)
+        assert response.status == 200
+        payload = json.loads(response.body)
+        assert payload["lines"] == []
+        assert "note" in payload
+
+    def test_requires_auth(self, tmp_path):
+        app = self._app_with_log(tmp_path, "hello")
+        response = get(app, "/api/logs")
+        assert response.status == 401
+
+    def test_invalid_lines_400(self, tmp_path):
+        app = self._app_with_log(tmp_path, "hello")
+        token = setup_admin(app)
+        response = get(app, "/api/logs", token=token, query="lines=abc")
+        assert response.status == 400
+
+
 class TestExport:
     def test_csv_export(self, env):
         token = setup_admin(env.app)

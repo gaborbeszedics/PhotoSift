@@ -239,6 +239,7 @@ start_service() {
     export SPMANAGER_HOST="0.0.0.0"
     export SPMANAGER_PORT="8715"
     export SPMANAGER_WEB_DIR="${SHARE_DIR}/web"
+    export SPMANAGER_LOG_FILE="${LOG_FILE}"
     nohup "${PYTHON_DIR}/python3" -m spmanager >>"${LOG_FILE}" 2>&1 &
     echo $! >"${PID_FILE}"
     echo "started (pid $(cat "${PID_FILE}"))"

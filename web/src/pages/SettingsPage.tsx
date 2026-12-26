@@ -3,12 +3,16 @@ import {
   Box,
   Button,
   FormControlLabel,
+  IconButton,
+  InputAdornment,
   Paper,
   Stack,
   Switch,
   TextField,
   Typography,
 } from "@mui/material";
+import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
+import VisibilityIcon from "@mui/icons-material/Visibility";
 import { useEffect, useState } from "react";
 
 import type { ApiClient } from "../api/client";
@@ -88,6 +92,7 @@ export default function SettingsPage({ client }: SettingsPageProps) {
       .catch((err) => setError(String(err)));
   }, [client]);
 
+  const [showPassword, setShowPassword] = useState(false);
   const [dsmTest, setDsmTest] = useState<{ ok: boolean; text: string } | null>(null);
 
   const saveDsm = async () => {
@@ -189,9 +194,24 @@ export default function SettingsPage({ client }: SettingsPageProps) {
             label={t("dsmPassword")}
             value={dsm.password}
             onChange={(e) => setDsm({ ...dsm, password: e.target.value })}
-            type="password"
+            type={showPassword ? "text" : "password"}
             autoComplete="new-password"
             fullWidth
+            slotProps={{
+              input: {
+                endAdornment: (
+                  <InputAdornment position="end">
+                    <IconButton
+                      aria-label={t("togglePasswordVisibility")}
+                      edge="end"
+                      onClick={() => setShowPassword((visible) => !visible)}
+                    >
+                      {showPassword ? <VisibilityOffIcon /> : <VisibilityIcon />}
+                    </IconButton>
+                  </InputAdornment>
+                ),
+              },
+            }}
           />
           <TextField
             label={t("dsmFolderId")}

@@ -19,6 +19,7 @@ export const en = {
   navDashboard: "Dashboard",
   navBrowser: "Browse",
   navSettings: "Settings",
+  navLogs: "Logs",
   logout: "Sign out",
 
   // Dashboard
@@ -77,6 +78,13 @@ export const en = {
   dsmTest: "Test connection",
   dsmTestOk: "Connection OK — {count} items found.",
   dsmTestFailed: "Connection failed.",
+  togglePasswordVisibility: "Show or hide password",
+
+  // Logs
+  logsTitle: "Service log",
+  logsAutoRefresh: "Auto refresh",
+  logsRefresh: "Refresh",
+  logsEmpty: "No log entries yet.",
   visionEndpoint: "Vision endpoint",
   baseUrl: "Base URL",
   apiKey: "API key (optional)",
@@ -102,6 +110,7 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   navDashboard: "Áttekintés",
   navBrowser: "Böngészés",
   navSettings: "Beállítások",
+  navLogs: "Logok",
   logout: "Kijelentkezés",
 
   // Dashboard
@@ -160,6 +169,13 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   dsmTest: "Kapcsolat tesztelése",
   dsmTestOk: "A kapcsolat működik — {count} elem található.",
   dsmTestFailed: "A kapcsolat sikertelen.",
+  togglePasswordVisibility: "Jelszó megjelenítése vagy elrejtése",
+
+  // Logs
+  logsTitle: "Szolgáltatás napló",
+  logsAutoRefresh: "Automatikus frissítés",
+  logsRefresh: "Frissítés",
+  logsEmpty: "Még nincs naplóbejegyzés.",
   visionEndpoint: "Vision végpont",
   baseUrl: "Alap URL",
   apiKey: "API kulcs (opcionális)",
