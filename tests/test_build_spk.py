@@ -175,7 +175,10 @@ def test_info_contains_fields_and_matching_checksum(
     assert 'arch="noarch"' in info_text
     assert 'displayname="PhotoSift"' in info_text
     assert 'adminport="8715"' in info_text
-    assert 'install_dep_packages="python314 ffmpeg7"' in info_text
+    # Local test builds must NOT declare install_dep_packages: DSM 7's manual
+    # install reports already-installed deps (python314, ffmpeg7) as missing and
+    # blocks the install. Prerequisites are documented + enforced at service start.
+    assert "install_dep_packages" not in info_text
     # Quotes inside the description must be escaped.
     assert '\\"test\\"' in info_text
 
@@ -217,3 +220,7 @@ def test_start_stop_status_script_contract() -> None:
         assert action in script
     assert "-m spmanager" in script
     assert "SPMANAGER_DATA_DIR" in script
+    # The service must fail fast with a clear message if the python314 runtime
+    # is missing (local builds do not declare install_dep_packages).
+    assert "python3 not found" in script
+    assert "python314" in script

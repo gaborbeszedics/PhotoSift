@@ -21,9 +21,19 @@ Install them first:
    Sources** (`https://packages.synocommunity.com`).
 2. Install **Python 3.14** and **FFmpeg 7** from Package Center.
 
-> The SPK declares these as dependencies, so Package Center will offer to
-> install them automatically — but installing them beforehand makes the first
-> manual install smoother.
+> **These must be installed manually before PhotoSift.** The locally built SPK
+> does *not* declare them as `install_dep_packages`, because DSM 7's manual
+> install check falsely reports already-installed dependencies as missing and
+> blocks the upload with no override (see Troubleshooting). The service script
+> verifies the Python runtime at start and logs a clear error if it is absent.
+>
+> Verify over SSH that both packages are present under their internal names:
+>
+> ```bash
+> synopkg list | grep -E 'python314|ffmpeg7'
+> ls /var/packages/python314/target/bin/python3 \
+>    /var/packages/ffmpeg7/target/bin/ffprobe
+> ```
 
 ## 2. Build the SPK
 
@@ -99,6 +109,12 @@ Useful paths on the NAS (SSH):
   the `.spk` you uploaded was built without `conf/privilege` (older builder
   versions). Rebuild with the current `tools/build_spk.py`, which embeds the
   non-root service user declaration, and upload the new file.
+- **"Please install the following package(s): python314 ffmpeg7"** even though
+  both are installed — this is a DSM 7 manual-install quirk: the dependency
+  check falsely reports installed packages as missing. Current local builds no
+  longer declare `install_dep_packages`, so this no longer occurs. If you hit
+  it with an older `.spk`, rebuild and re-upload. Confirm the runtimes exist
+  with the SSH commands in section 1.
 - **"Invalid package" / checksum error** — the `.spk` was corrupted in
   transfer; re-copy it in binary mode.
 - **Service starts but port 8715 is closed** — check the log file above; most

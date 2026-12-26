@@ -156,9 +156,12 @@ def build_info(meta: dict[str, str], package_md5: str) -> str:
     changelog = meta.get("CHANGELOG", "").replace('"', '\\"')
     if changelog:
         lines.append(f'changelog="{changelog}"')
-    depends = meta.get("SPK_DEPENDS", "").replace('"', "")
-    if depends:
-        lines.append(f'install_dep_packages="{depends}"')
+    # NOTE: install_dep_packages is intentionally NOT emitted for local test
+    # builds. DSM 7's manual-install dependency check reports already-installed
+    # dependencies (python314, ffmpeg7) as missing and blocks the install with
+    # no override. The runtime prerequisites are documented in
+    # docs/manual-install.md and enforced at service start instead. The official
+    # SynoCommunity build (Phase 5) declares them via spksrc SPK_DEPENDS.
     lines.append(f'checksum="{package_md5}"')
     return "\n".join(lines) + "\n"
 
@@ -208,6 +211,11 @@ start_service() {
     if is_running; then
         echo "already running (pid ${PID})"
         return 0
+    fi
+    if [ ! -x "${PYTHON_DIR}/python3" ]; then
+        echo "ERROR: python3 not found at ${PYTHON_DIR}/python3." >&2
+        echo "Install the 'python314' package (SynoCommunity) first." >&2
+        exit 1
     fi
     mkdir -p "${DATA_DIR}"
     export PATH="${PYTHON_DIR}:${FFMPEG_DIR}:${PATH}"
