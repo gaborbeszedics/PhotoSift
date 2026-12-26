@@ -24,6 +24,7 @@ interface DsmForm {
   password: string;
   folder_id: string;
   https: boolean;
+  port: string;
 }
 
 interface VisionForm {
@@ -46,6 +47,7 @@ export default function SettingsPage({ client }: SettingsPageProps) {
     password: "",
     folder_id: "",
     https: true,
+    port: "",
   });
   const [vision, setVision] = useState<VisionForm>({ base_url: "", api_key: "", model: "" });
   const [scoring, setScoring] = useState<ScoringForm>({
@@ -70,6 +72,7 @@ export default function SettingsPage({ client }: SettingsPageProps) {
           password: typeof d["password"] === "string" ? d["password"] : "",
           folder_id: typeof d["folder_id"] === "string" ? d["folder_id"] : "",
           https: d["https"] !== false,
+          port: d["port"] != null ? String(d["port"]) : "",
         });
         setVision({
           base_url: typeof v["base_url"] === "string" ? v["base_url"] : "",
@@ -97,6 +100,7 @@ export default function SettingsPage({ client }: SettingsPageProps) {
         password: dsm.password,
         folder_id: dsm.folder_id,
         https: dsm.https,
+        port: dsm.port.trim() === "" ? null : Number(dsm.port),
       });
       setMessage(t("saved"));
     } catch (err) {
@@ -115,6 +119,7 @@ export default function SettingsPage({ client }: SettingsPageProps) {
         password: dsm.password,
         folder_id: dsm.folder_id,
         https: dsm.https,
+        port: dsm.port.trim() === "" ? null : Number(dsm.port),
       });
       if (result.ok) {
         setDsmTest({ ok: true, text: t("dsmTestOk", { count: String(result.items ?? 0) }) });
@@ -193,6 +198,14 @@ export default function SettingsPage({ client }: SettingsPageProps) {
             helperText={t("dsmFolderIdHelp")}
             value={dsm.folder_id}
             onChange={(e) => setDsm({ ...dsm, folder_id: e.target.value })}
+            fullWidth
+          />
+          <TextField
+            label={t("dsmPort")}
+            value={dsm.port}
+            onChange={(e) => setDsm({ ...dsm, port: e.target.value })}
+            type="number"
+            placeholder="5001"
             fullWidth
           />
           <FormControlLabel

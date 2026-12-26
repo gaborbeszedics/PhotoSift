@@ -136,6 +136,7 @@ def test_scanner_factory_uses_dsm_settings_from_store(tmp_path: Path) -> None:
             "password": "hunter2",
             "folder_id": "album-9",
             "https": False,
+            "port": 505,
         },
     )
     scan_store = ScanStore(tmp_path / "scan.db")
@@ -149,6 +150,7 @@ def test_scanner_factory_uses_dsm_settings_from_store(tmp_path: Path) -> None:
         assert credentials.account == "svc"
         assert credentials.password == "hunter2"
         assert credentials.use_https is False
+        assert credentials.port == 505
     finally:
         scan_store.close()
         settings_store.close()
@@ -216,6 +218,7 @@ def test_resolve_dsm_settings_precedence(tmp_path: Path) -> None:
             "env-pass",
             "env-folder",
             True,
+            None,
         )
         # Complete settings section overrides env.
         settings_store.set(
@@ -228,6 +231,7 @@ def test_resolve_dsm_settings_precedence(tmp_path: Path) -> None:
             "",
             "ui-folder",
             True,
+            None,
         )
         # Nothing configured anywhere → None.
         empty_config = RuntimeConfig(data_dir=tmp_path, host="127.0.0.1", port=0)
@@ -237,6 +241,35 @@ def test_resolve_dsm_settings_precedence(tmp_path: Path) -> None:
             "",
             "ui-folder",
             True,
+            None,
+        )
+    finally:
+        settings_store.close()
+
+
+def test_resolve_dsm_settings_includes_port(tmp_path: Path) -> None:
+    from spmanager.__main__ import _resolve_dsm_settings
+
+    settings_store = SettingsStore(tmp_path / "settings.db")
+    config = RuntimeConfig(data_dir=tmp_path, host="127.0.0.1", port=0)
+    try:
+        settings_store.set(
+            "dsm",
+            {
+                "host": "127.0.0.1",
+                "account": "svc",
+                "folder_id": "photo",
+                "https": False,
+                "port": 505,
+            },
+        )
+        assert _resolve_dsm_settings(config, settings_store) == (
+            "127.0.0.1",
+            "svc",
+            "",
+            "photo",
+            False,
+            505,
         )
     finally:
         settings_store.close()

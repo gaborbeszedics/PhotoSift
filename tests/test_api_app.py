@@ -467,6 +467,36 @@ class TestSettingsEndpoints:
         assert response.status == 200
         assert seen == {"host": "nas.local", "password": "real-pw", "folder": "f"}
 
+    def test_dsm_test_forwards_port(self, env, monkeypatch):
+        token = setup_admin(env.app)
+        seen: dict[str, object] = {}
+
+        class RecordingSource:
+            def __init__(self, client, folder_id):
+                seen["port"] = client.credentials.port
+                seen["base_url"] = client.base_url
+
+            def list_items(self):
+                return []
+
+        monkeypatch.setattr("spmanager.api.app.SynologyPhotosSource", RecordingSource)
+        response = post(
+            env.app,
+            "/api/settings/dsm/test",
+            {
+                "host": "127.0.0.1",
+                "account": "svc",
+                "password": "pw",
+                "folder_id": "photo",
+                "https": False,
+                "port": 505,
+            },
+            token=token,
+        )
+        assert response.status == 200
+        assert seen["port"] == 505
+        assert ":505" in str(seen["base_url"])
+
     def test_unknown_section_400(self, env):
         token = setup_admin(env.app)
         response = put(env.app, "/api/settings", {"bogus": {}}, token=token)

@@ -138,11 +138,11 @@ def _dsm_configured(config: RuntimeConfig) -> bool:
 
 def _resolve_dsm_settings(
     config: RuntimeConfig, settings_store: SettingsStore
-) -> tuple[str, str, str, str, bool] | None:
+) -> tuple[str, str, str, str, bool, int | None] | None:
     """Resolve the DSM connection: web-UI settings win over environment.
 
-    Returns ``(host, account, password, folder_id, use_https)`` or ``None``
-    when no complete connection is configured anywhere.
+    Returns ``(host, account, password, folder_id, use_https, port)`` or
+    ``None`` when no complete connection is configured anywhere.
     """
     stored = settings_store.get("dsm")
     if isinstance(stored, dict):
@@ -159,12 +159,15 @@ def _resolve_dsm_settings(
         ):
             password = stored.get("password")
             use_https = bool(stored.get("https", True))
+            port_raw = stored.get("port")
+            port = int(port_raw) if isinstance(port_raw, int) and port_raw > 0 else None
             return (
                 host.strip(),
                 account.strip(),
                 password if isinstance(password, str) else "",
                 folder_id.strip(),
                 use_https,
+                port,
             )
     if _dsm_configured(config):
         return (
@@ -173,6 +176,7 @@ def _resolve_dsm_settings(
             str(config.dsm_password or ""),
             str(config.dsm_folder_id),
             config.dsm_https,
+            None,
         )
     return None
 
@@ -188,12 +192,13 @@ def _build_scanner_factory(
             logger.info("DSM connection not configured; scans are no-ops until setup")
             return EmptySource()
 
-        host, account, password, folder_id, use_https = dsm
+        host, account, password, folder_id, use_https, port = dsm
         credentials = DsmCredentials(
             host=host,
             account=account,
             password=password,
             use_https=use_https,
+            port=port,
         )
         client = DsmClient(credentials)
         source = SynologyPhotosSource(client, folder_id)

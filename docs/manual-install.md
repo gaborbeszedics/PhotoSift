@@ -105,6 +105,14 @@ API cannot perform 2FA logins and rejects them with HTTP 403. Create a
 dedicated local account without 2FA (Control Panel → User & Group), grant it
 read access to the Photos shared folder, and use those credentials here.
 
+**Tip: connecting from the NAS itself.** When PhotoSift runs on the same NAS
+as DSM (the SPK case) and external/LAN access to the DSM web port is blocked
+by the firewall or Auto Block, connect through loopback instead: set the host
+to `127.0.0.1`, turn HTTPS off, and enter the DSM's local HTTP(S) port in the
+**DSM port** field (Control Panel → Network → Login Portal; the default is
+500/5001). Loopback traffic never leaves the NAS, so firewall rules do not
+apply.
+
 Useful paths on the NAS (SSH):
 
 | What | Path |

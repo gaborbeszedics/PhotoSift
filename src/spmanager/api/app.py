@@ -409,6 +409,12 @@ class App:
             raise ApiError(400, "folder_id is required")
         password = field("password")
         https = bool(field("https"))
+        port_raw = field("port")
+        port: int | None = None
+        if isinstance(port_raw, int) and port_raw > 0:
+            port = port_raw
+        elif isinstance(port_raw, str) and port_raw.strip().isdigit():
+            port = int(port_raw.strip())
 
         client = DsmClient(
             DsmCredentials(
@@ -416,6 +422,7 @@ class App:
                 account=account.strip(),
                 password=password if isinstance(password, str) else "",
                 use_https=https,
+                port=port,
             )
         )
         try:
