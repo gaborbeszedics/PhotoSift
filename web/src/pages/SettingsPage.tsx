@@ -2,7 +2,9 @@ import {
   Alert,
   Box,
   Button,
+  FormControlLabel,
   Paper,
+  Switch,
   TextField,
   Typography,
 } from "@mui/material";
@@ -13,6 +15,14 @@ import { useI18n } from "../i18n";
 
 interface SettingsPageProps {
   client: ApiClient;
+}
+
+interface DsmForm {
+  host: string;
+  account: string;
+  password: string;
+  folder_id: string;
+  https: boolean;
 }
 
 interface VisionForm {
@@ -29,6 +39,13 @@ interface ScoringForm {
 
 export default function SettingsPage({ client }: SettingsPageProps) {
   const { t } = useI18n();
+  const [dsm, setDsm] = useState<DsmForm>({
+    host: "",
+    account: "",
+    password: "",
+    folder_id: "",
+    https: true,
+  });
   const [vision, setVision] = useState<VisionForm>({ base_url: "", api_key: "", model: "" });
   const [scoring, setScoring] = useState<ScoringForm>({
     keep_threshold: "0.65",
@@ -43,8 +60,16 @@ export default function SettingsPage({ client }: SettingsPageProps) {
       .getSettings()
       .then((response) => {
         const stored = response.settings ?? {};
+        const d = (stored["dsm"] ?? {}) as Record<string, unknown>;
         const v = (stored["vision"] ?? {}) as Record<string, unknown>;
         const s = (stored["scoring"] ?? {}) as Record<string, unknown>;
+        setDsm({
+          host: typeof d["host"] === "string" ? d["host"] : "",
+          account: typeof d["account"] === "string" ? d["account"] : "",
+          password: typeof d["password"] === "string" ? d["password"] : "",
+          folder_id: typeof d["folder_id"] === "string" ? d["folder_id"] : "",
+          https: d["https"] !== false,
+        });
         setVision({
           base_url: typeof v["base_url"] === "string" ? v["base_url"] : "",
           api_key: typeof v["api_key"] === "string" ? v["api_key"] : "",
@@ -58,6 +83,23 @@ export default function SettingsPage({ client }: SettingsPageProps) {
       })
       .catch((err) => setError(String(err)));
   }, [client]);
+
+  const saveDsm = async () => {
+    setError(null);
+    setMessage(null);
+    try {
+      await client.saveSettings("dsm", {
+        host: dsm.host,
+        account: dsm.account,
+        password: dsm.password,
+        folder_id: dsm.folder_id,
+        https: dsm.https,
+      });
+      setMessage(t("saved"));
+    } catch (err) {
+      setError(String(err));
+    }
+  };
 
   const saveVision = async () => {
     setError(null);
@@ -93,6 +135,50 @@ export default function SettingsPage({ client }: SettingsPageProps) {
     <Box sx={{ display: "grid", gap: 3, maxWidth: 560 }}>
       {message && <Alert severity="success">{message}</Alert>}
       {error && <Alert severity="error">{error}</Alert>}
+
+      <Paper sx={{ p: 2 }}>
+        <Typography variant="h6" gutterBottom>
+          {t("dsmConnection")}
+        </Typography>
+        <Box sx={{ display: "grid", gap: 2, mt: 1 }}>
+          <TextField
+            label={t("dsmHost")}
+            value={dsm.host}
+            onChange={(e) => setDsm({ ...dsm, host: e.target.value })}
+            placeholder="192.168.1.100"
+            fullWidth
+          />
+          <TextField
+            label={t("dsmAccount")}
+            value={dsm.account}
+            onChange={(e) => setDsm({ ...dsm, account: e.target.value })}
+            autoComplete="off"
+            fullWidth
+          />
+          <TextField
+            label={t("dsmPassword")}
+            value={dsm.password}
+            onChange={(e) => setDsm({ ...dsm, password: e.target.value })}
+            type="password"
+            autoComplete="new-password"
+            fullWidth
+          />
+          <TextField
+            label={t("dsmFolderId")}
+            helperText={t("dsmFolderIdHelp")}
+            value={dsm.folder_id}
+            onChange={(e) => setDsm({ ...dsm, folder_id: e.target.value })}
+            fullWidth
+          />
+          <FormControlLabel
+            control={<Switch checked={dsm.https} onChange={(e) => setDsm({ ...dsm, https: e.target.checked })} />}
+            label={t("dsmHttps")}
+          />
+          <Button variant="contained" onClick={saveDsm} sx={{ justifySelf: "start" }}>
+            {t("save")}
+          </Button>
+        </Box>
+      </Paper>
 
       <Paper sx={{ p: 2 }}>
         <Typography variant="h6" gutterBottom>

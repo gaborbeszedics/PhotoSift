@@ -104,6 +104,9 @@ Delivered in three committed sub-steps: **3a backend API → 3b frontend → 3c 
       [docs/manual-install.md](manual-install.md).
 - [x] Web UI redesign: dark theme with green primary and rounded surfaces
       (`web/src/theme.ts`), mobile-first layout pass, mobile-viewport E2E coverage.
+- [x] Synology Photos connection panel in Settings (host/account/password/folder
+      id/HTTPS): stored in the settings DB with password masking, takes effect on
+      the next scan without a restart; env vars remain as a fallback.
 - [ ] Build in Docker dev environment; install/upgrade/uninstall tested on a real DSM 7.x NAS
       (deferred to Phase 5 — requires spksrc toolchain + target hardware).
 - **Exit criteria:** SPK installs cleanly from a local build; service survives reboot;

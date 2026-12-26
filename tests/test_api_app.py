@@ -345,6 +345,44 @@ class TestSettingsEndpoints:
         assert stored["api_key"] == "secret"
         assert stored["model"] == "m2"
 
+    def test_dsm_section_roundtrip(self, env):
+        token = setup_admin(env.app)
+        payload = {
+            "host": "nas.local",
+            "account": "svc",
+            "password": "hunter2",
+            "folder_id": "album-1",
+            "https": False,
+        }
+        response = put(env.app, "/api/settings", {"dsm": payload}, token=token)
+        assert response.status == 200
+        stored = env.settings_store.get("dsm")
+        assert stored == payload
+
+    def test_dsm_password_masked_on_read(self, env):
+        token = setup_admin(env.app)
+        put(
+            env.app,
+            "/api/settings",
+            {"dsm": {"host": "nas.local", "password": "hunter2"}},
+            token=token,
+        )
+        payload = json.loads(get(env.app, "/api/settings", token=token).body)
+        assert payload["settings"]["dsm"]["password"] == MASKED
+
+    def test_masked_dsm_password_preserved_on_write(self, env):
+        token = setup_admin(env.app)
+        put(env.app, "/api/settings", {"dsm": {"password": "hunter2"}}, token=token)
+        put(
+            env.app,
+            "/api/settings",
+            {"dsm": {"password": MASKED, "host": "nas.local"}},
+            token=token,
+        )
+        stored = env.settings_store.get("dsm")
+        assert stored["password"] == "hunter2"
+        assert stored["host"] == "nas.local"
+
     def test_unknown_section_400(self, env):
         token = setup_admin(env.app)
         response = put(env.app, "/api/settings", {"bogus": {}}, token=token)

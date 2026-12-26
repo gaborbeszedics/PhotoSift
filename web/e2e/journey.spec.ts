@@ -82,9 +82,29 @@ test("settings save shows a confirmation", async ({ page }) => {
   await signIn(page);
   await page.getByRole("tab", { name: "Settings" }).click();
   await page.getByLabel("Keep threshold").fill("0.7");
-  // The Scoring card is the second form; its Save button comes last.
-  await page.getByRole("button", { name: "Save" }).last().click();
+  // Save the Scoring card via its own form (the DSM and Vision cards come first).
+  const scoringCard = page.getByText("Scoring").locator("xpath=ancestor::div[contains(@class,'MuiPaper')]");
+  await scoringCard.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Settings saved.")).toBeVisible({ timeout: 10_000 });
+});
+
+test("DSM connection settings save shows a confirmation", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("tab", { name: "Settings" }).click();
+  const dsmCard = page
+    .getByText("Synology Photos connection")
+    .locator("xpath=ancestor::div[contains(@class,'MuiPaper')]");
+  await dsmCard.getByLabel("NAS host or address").fill("192.168.55.99");
+  await dsmCard.getByLabel("Account").fill("photosift-svc");
+  await dsmCard.getByLabel("Password").fill("secret-password");
+  await dsmCard.getByLabel("Photos folder ID").fill("album-42");
+  await dsmCard.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Settings saved.")).toBeVisible({ timeout: 10_000 });
+  // Reload: the password comes back masked, other fields persist.
+  await page.reload();
+  await page.getByRole("tab", { name: "Settings" }).click();
+  await expect(dsmCard.getByLabel("NAS host or address")).toHaveValue("192.168.55.99");
+  await expect(dsmCard.getByLabel("Photos folder ID")).toHaveValue("album-42");
 });
 
 test("export downloads a CSV file", async ({ page }) => {

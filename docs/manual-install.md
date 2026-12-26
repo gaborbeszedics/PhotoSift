@@ -82,8 +82,23 @@ sudo synopkg create /tmp/photosift_0.1.0-1.spk
 ## 5. Use the app
 
 Open `http://NAS_IP:8715` in a browser. First launch asks you to create the
-admin account, then you can point it at your Synology Photos library in
-**Settings**.
+admin account, then configure everything in **Settings**:
+
+- **Synology Photos connection** — NAS host, account, password, and the Photos
+  folder ID (the album/shared-folder id from the Synology Photos URL). Saved
+  settings take effect on the next scan without restarting the service. The
+  password is stored masked and never returned to the browser.
+- **Vision endpoint** — base URL, optional API key, and model name of your
+  OpenAI-compatible vision server.
+- **Scoring** — keep/review thresholds and the semantic weight.
+
+As an alternative to the UI, the DSM connection can also be provided via
+environment variables (`SPMANAGER_DSM_HOST`, `SPMANAGER_DSM_ACCOUNT`,
+`SPMANAGER_DSM_PASSWORD`, `SPMANAGER_DSM_FOLDER_ID`, `SPMANAGER_DSM_HTTPS`)
+exported by the service script; values saved in the UI take precedence.
+
+Until a complete connection is configured, scans finish immediately with an
+empty report (0 items) — this is expected pre-setup behavior, not an error.
 
 Useful paths on the NAS (SSH):
 

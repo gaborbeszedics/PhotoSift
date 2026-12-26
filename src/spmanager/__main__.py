@@ -13,6 +13,9 @@ Environment:
     SPMANAGER_DSM_ACCOUNT / SPMANAGER_DSM_PASSWORD
     SPMANAGER_DSM_FOLDER_ID   Synology Photos album/folder id
     SPMANAGER_DSM_HTTPS  "0" to use plain HTTP (default: HTTPS)
+
+The ``dsm`` settings section saved via the web UI takes precedence over these
+environment variables, so the connection can be reconfigured without a restart.
 """
 
 from __future__ import annotations
@@ -133,24 +136,67 @@ def _dsm_configured(config: RuntimeConfig) -> bool:
     return all(value is not None for value in required)
 
 
+def _resolve_dsm_settings(
+    config: RuntimeConfig, settings_store: SettingsStore
+) -> tuple[str, str, str, str, bool] | None:
+    """Resolve the DSM connection: web-UI settings win over environment.
+
+    Returns ``(host, account, password, folder_id, use_https)`` or ``None``
+    when no complete connection is configured anywhere.
+    """
+    stored = settings_store.get("dsm")
+    if isinstance(stored, dict):
+        host = stored.get("host")
+        account = stored.get("account")
+        folder_id = stored.get("folder_id")
+        if (
+            isinstance(host, str)
+            and host.strip()
+            and isinstance(account, str)
+            and account.strip()
+            and isinstance(folder_id, str)
+            and folder_id.strip()
+        ):
+            password = stored.get("password")
+            use_https = bool(stored.get("https", True))
+            return (
+                host.strip(),
+                account.strip(),
+                password if isinstance(password, str) else "",
+                folder_id.strip(),
+                use_https,
+            )
+    if _dsm_configured(config):
+        return (
+            str(config.dsm_host),
+            str(config.dsm_account),
+            str(config.dsm_password or ""),
+            str(config.dsm_folder_id),
+            config.dsm_https,
+        )
+    return None
+
+
 def _build_scanner_factory(
     config: RuntimeConfig, scan_store: ScanStore, settings_store: SettingsStore
 ) -> Callable[[], Any]:
     """Return a scanner factory; falls back to :class:`EmptySource` pre-config."""
 
     def factory() -> Any:
-        if not _dsm_configured(config):
+        dsm = _resolve_dsm_settings(config, settings_store)
+        if dsm is None:
             logger.info("DSM connection not configured; scans are no-ops until setup")
             return EmptySource()
 
+        host, account, password, folder_id, use_https = dsm
         credentials = DsmCredentials(
-            host=str(config.dsm_host),
-            account=str(config.dsm_account),
-            password=str(config.dsm_password or ""),
-            use_https=config.dsm_https,
+            host=host,
+            account=account,
+            password=password,
+            use_https=use_https,
         )
         client = DsmClient(credentials)
-        source = SynologyPhotosSource(client, str(config.dsm_folder_id))
+        source = SynologyPhotosSource(client, folder_id)
 
         analyzer: VisionAnalyzer | None = None
         vision = settings_store.get("vision")

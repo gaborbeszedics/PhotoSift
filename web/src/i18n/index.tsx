@@ -65,6 +65,13 @@ export const en = {
   failed: "Failed",
 
   // Settings
+  dsmConnection: "Synology Photos connection",
+  dsmHost: "NAS host or address",
+  dsmAccount: "Account",
+  dsmPassword: "Password",
+  dsmFolderId: "Photos folder ID",
+  dsmFolderIdHelp: "Album or shared-folder ID from the Synology Photos URL.",
+  dsmHttps: "Use HTTPS",
   visionEndpoint: "Vision endpoint",
   baseUrl: "Base URL",
   apiKey: "API key (optional)",
@@ -136,6 +143,13 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   failed: "Sikertelen",
 
   // Settings
+  dsmConnection: "Synology Photos kapcsolat",
+  dsmHost: "NAS host vagy cím",
+  dsmAccount: "Fiók",
+  dsmPassword: "Jelszó",
+  dsmFolderId: "Photos mappaazonosító",
+  dsmFolderIdHelp: "Album vagy megosztott mappa azonosító a Synology Photos URL-jéből.",
+  dsmHttps: "HTTPS használata",
   visionEndpoint: "Vision végpont",
   baseUrl: "Alap URL",
   apiKey: "API kulcs (opcionális)",

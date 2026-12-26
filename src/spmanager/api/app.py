@@ -32,7 +32,10 @@ PUBLIC_PATHS = frozenset({"/api/health", "/api/auth/status", "/api/auth/login"})
 MASKED = "__masked__"
 
 #: Settings sections accepted by ``PUT /api/settings``.
-SETTINGS_SECTIONS = ("vision", "scoring")
+SETTINGS_SECTIONS = ("vision", "scoring", "dsm")
+
+#: Sections whose secret field is masked in GET responses and preserved on PUT.
+SECRET_FIELDS: dict[str, str] = {"vision": "api_key", "dsm": "password"}
 
 
 class Scannable(Protocol):
@@ -346,9 +349,10 @@ class App:
 
     def _masked_settings(self) -> dict[str, Any]:
         data = self._settings.all()
-        vision = data.get("vision")
-        if isinstance(vision, dict) and vision.get("api_key"):
-            data["vision"] = {**vision, "api_key": MASKED}
+        for section, secret_field in SECRET_FIELDS.items():
+            stored = data.get(section)
+            if isinstance(stored, dict) and stored.get(secret_field):
+                data[section] = {**stored, secret_field: MASKED}
         return data
 
     def _get_settings(self, request: Request, params: dict[str, str]) -> Response:
@@ -363,12 +367,13 @@ class App:
                 raise ApiError(400, f"unknown settings section: {section}")
             if not isinstance(value, dict):
                 raise ApiError(400, f"settings section {section!r} must be a JSON object")
-            if section == "vision" and value.get("api_key") == MASKED:
+            secret_field = SECRET_FIELDS.get(section)
+            if secret_field is not None and value.get(secret_field) == MASKED:
                 # Client echoed the mask: keep the stored secret untouched.
-                existing = self._settings.get("vision", {})
-                value = {key: item for key, item in value.items() if key != "api_key"}
-                if isinstance(existing, dict) and existing.get("api_key"):
-                    value["api_key"] = existing["api_key"]
+                existing = self._settings.get(section, {})
+                value = {key: item for key, item in value.items() if key != secret_field}
+                if isinstance(existing, dict) and existing.get(secret_field):
+                    value[secret_field] = existing[secret_field]
             self._settings.set(section, value)
         return Response.json({"settings": self._masked_settings()})
 

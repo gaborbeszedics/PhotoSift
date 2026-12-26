@@ -121,6 +121,127 @@ def test_scanner_factory_builds_incremental_scanner(tmp_path: Path) -> None:
         settings_store.close()
 
 
+def test_scanner_factory_uses_dsm_settings_from_store(tmp_path: Path) -> None:
+    """A complete ``dsm`` section in the settings store enables scanning even
+    when no environment variables are set."""
+    from spmanager.__main__ import _build_scanner_factory
+
+    config = RuntimeConfig(data_dir=tmp_path, host="127.0.0.1", port=0)
+    settings_store = SettingsStore(tmp_path / "settings.db")
+    settings_store.set(
+        "dsm",
+        {
+            "host": "nas.local",
+            "account": "svc",
+            "password": "hunter2",
+            "folder_id": "album-9",
+            "https": False,
+        },
+    )
+    scan_store = ScanStore(tmp_path / "scan.db")
+    try:
+        factory = _build_scanner_factory(config, scan_store, settings_store)
+        scanner = factory()
+        assert isinstance(scanner, IncrementalScanner)
+        source = scanner._source  # noqa: SLF001 — test wiring
+        credentials = source._client.credentials  # noqa: SLF001 — test wiring
+        assert credentials.host == "nas.local"
+        assert credentials.account == "svc"
+        assert credentials.password == "hunter2"
+        assert credentials.use_https is False
+    finally:
+        scan_store.close()
+        settings_store.close()
+
+
+def test_scanner_factory_incomplete_dsm_settings_fall_back_to_env(tmp_path: Path) -> None:
+    """A partial ``dsm`` section (missing folder id) does not enable scanning."""
+    from spmanager.__main__ import _build_scanner_factory
+
+    config = RuntimeConfig(data_dir=tmp_path, host="127.0.0.1", port=0)
+    settings_store = SettingsStore(tmp_path / "settings.db")
+    settings_store.set("dsm", {"host": "nas.local", "account": "svc"})
+    scan_store = ScanStore(tmp_path / "scan.db")
+    try:
+        factory = _build_scanner_factory(config, scan_store, settings_store)
+        assert isinstance(factory(), EmptySource)
+    finally:
+        scan_store.close()
+        settings_store.close()
+
+
+def test_scanner_factory_env_dsm_used_when_no_settings(tmp_path: Path) -> None:
+    """Environment variables still work when the settings store has no dsm section."""
+    from spmanager.__main__ import _build_scanner_factory
+
+    config = RuntimeConfig(
+        data_dir=tmp_path,
+        host="127.0.0.1",
+        port=0,
+        dsm_host="nas.local",
+        dsm_account="svc",
+        dsm_password="secret",
+        dsm_folder_id="album-1",
+    )
+    settings_store = SettingsStore(tmp_path / "settings.db")
+    scan_store = ScanStore(tmp_path / "scan.db")
+    try:
+        factory = _build_scanner_factory(config, scan_store, settings_store)
+        scanner = factory()
+        assert isinstance(scanner, IncrementalScanner)
+    finally:
+        scan_store.close()
+        settings_store.close()
+
+
+def test_resolve_dsm_settings_precedence(tmp_path: Path) -> None:
+    """Web-UI settings win over environment; env wins over nothing."""
+    from spmanager.__main__ import _resolve_dsm_settings
+
+    settings_store = SettingsStore(tmp_path / "settings.db")
+    env_config = RuntimeConfig(
+        data_dir=tmp_path,
+        host="127.0.0.1",
+        port=0,
+        dsm_host="env.host",
+        dsm_account="env-user",
+        dsm_password="env-pass",
+        dsm_folder_id="env-folder",
+    )
+    try:
+        # No settings → env values.
+        assert _resolve_dsm_settings(env_config, settings_store) == (
+            "env.host",
+            "env-user",
+            "env-pass",
+            "env-folder",
+            True,
+        )
+        # Complete settings section overrides env.
+        settings_store.set(
+            "dsm",
+            {"host": "ui.host", "account": "ui-user", "folder_id": "ui-folder"},
+        )
+        assert _resolve_dsm_settings(env_config, settings_store) == (
+            "ui.host",
+            "ui-user",
+            "",
+            "ui-folder",
+            True,
+        )
+        # Nothing configured anywhere → None.
+        empty_config = RuntimeConfig(data_dir=tmp_path, host="127.0.0.1", port=0)
+        assert _resolve_dsm_settings(empty_config, settings_store) == (
+            "ui.host",
+            "ui-user",
+            "",
+            "ui-folder",
+            True,
+        )
+    finally:
+        settings_store.close()
+
+
 def test_build_app_creates_stores_and_serves_health(tmp_path: Path) -> None:
     from spmanager.api.server import AppServer
 
