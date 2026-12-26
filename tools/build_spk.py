@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import re
 import shutil
@@ -117,6 +118,17 @@ def _script_filter(tarinfo: tarfile.TarInfo) -> tarfile.TarInfo:
     if tarinfo.isfile():
         tarinfo.mode = 0o755
     return tarinfo
+
+
+def _write_lf(path: Path, content: str) -> None:
+    """Write ``content`` to ``path`` with guaranteed LF line endings.
+
+    Python text-mode writes translate ``\\n`` to ``os.linesep`` (CRLF on
+    Windows). CRLF breaks the shell scripts DSM executes on Linux (the
+    ``#!/bin/sh\\r`` shebang is invalid), causing 'Failed to install the
+    package'. Writing raw bytes avoids any newline translation.
+    """
+    path.write_bytes(content.encode("utf-8"))
 
 
 def build_package_tgz(staging: Path, out_path: Path) -> str:
@@ -313,20 +325,20 @@ def build_spk(
         package_md5 = build_package_tgz(staging, package_tgz)
 
         info_path = work / "INFO"
-        info_path.write_text(build_info(meta, package_md5), encoding="utf-8")
+        _write_lf(info_path, build_info(meta, package_md5))
 
         conf_dir = work / "conf"
         conf_dir.mkdir()
-        (conf_dir / "privilege").write_text(build_privilege(meta), encoding="utf-8")
+        _write_lf(conf_dir / "privilege", build_privilege(meta))
 
         scripts_dir = work / "scripts"
         scripts_dir.mkdir()
         sss = scripts_dir / "start-stop-status"
-        sss.write_text(START_STOP_STATUS, encoding="utf-8")
+        _write_lf(sss, START_STOP_STATUS)
         sss.chmod(0o755)
         for name, body in HOOK_SCRIPTS.items():
             script = scripts_dir / name
-            script.write_text(body, encoding="utf-8")
+            _write_lf(script, body)
             script.chmod(0o755)
 
         # Final SPK: plain tar (no compression), members at the archive root.
@@ -342,7 +354,13 @@ def build_spk(
             if wizard_dir.is_dir():
                 for wiz in sorted(wizard_dir.iterdir()):
                     if wiz.is_file():
-                        spk.add(wiz, arcname=f"WIZARD_UIFILES/{wiz.name}", filter=_tar_filter)
+                        # Normalize to LF: a Windows checkout may carry CRLF
+                        # wizard files; the SPK should always ship LF.
+                        data = wiz.read_bytes().replace(b"\r\n", b"\n")
+                        member = tarfile.TarInfo(f"WIZARD_UIFILES/{wiz.name}")
+                        member.size = len(data)
+                        _tar_filter(member)
+                        spk.addfile(member, io.BytesIO(data))
             if license_file is not None and license_file.is_file():
                 spk.add(license_file, arcname="LICENSE", filter=_tar_filter)
 

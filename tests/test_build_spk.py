@@ -213,6 +213,31 @@ def test_build_spk_requires_web_dist(
         build_spk.build_spk(tmp_path / "out.spk", meta=meta, **inputs)  # type: ignore[arg-type]
 
 
+def test_generated_text_files_use_lf_line_endings(
+    tmp_path: Path, meta: dict[str, str], fake_inputs: dict[str, Path]
+) -> None:
+    """CRLF line endings break the shell scripts DSM executes on Linux
+    (the ``#!/bin/sh\\r`` shebang is invalid) and cause 'Failed to install'."""
+    out = _build(tmp_path, meta, fake_inputs)
+    with tarfile.open(out) as spk:
+        for name in (
+            "INFO",
+            "conf/privilege",
+            "scripts/start-stop-status",
+            "scripts/preinst",
+            "scripts/postinst",
+            "scripts/preuninst",
+            "scripts/postuninst",
+            "scripts/preupgrade",
+            "scripts/postupgrade",
+            # The fake wizard file is written with CRLF on Windows; the builder
+            # must normalize it to LF inside the SPK.
+            "WIZARD_UIFILES/install_uifile",
+        ):
+            data = spk.extractfile(name).read()  # type: ignore[union-attr]
+            assert b"\r" not in data, f"{name} contains CR (CRLF line endings)"
+
+
 def test_start_stop_status_script_contract() -> None:
     script = build_spk.START_STOP_STATUS
     assert script.startswith("#!/bin/sh")

@@ -1,5 +1,6 @@
 # Shell scripts and Makefiles must keep LF endings even on Windows checkouts
-# (spksrc builds run in Linux Docker containers).
+# (spksrc builds run in Linux Docker containers). DSM wizard UI files too —
+# they live under spk/photosift/src/wizard/, so the pattern is path-anchored.
 *.sh text eol=lf
 Makefile text eol=lf
-src/wizard/* text eol=lf
+spk/photosift/src/wizard/* text eol=lf
