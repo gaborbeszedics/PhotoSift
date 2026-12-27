@@ -211,10 +211,17 @@ export default function SettingsPage({ client }: SettingsPageProps) {
   };
 
   return (
-    <Box sx={{ display: "grid", gap: 3, maxWidth: 560 }}>
+    <Box sx={{ display: "grid", gap: 3 }}>
       {message && <Alert severity="success">{message}</Alert>}
       {error && <Alert severity="error">{error}</Alert>}
 
+      <Box
+        sx={{
+          display: "grid",
+          gap: 3,
+          gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
+        }}
+      >
       <Paper sx={{ p: 2 }}>
         <Typography variant="h6" gutterBottom>
           {t("dsmConnection")}
@@ -442,6 +449,7 @@ export default function SettingsPage({ client }: SettingsPageProps) {
           </Button>
         </Box>
       </Paper>
+      </Box>
     </Box>
   );
 }
