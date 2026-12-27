@@ -68,6 +68,45 @@ The builder reads version metadata from `spk/photosift/Makefile`, so bumping
 > removes it on uninstall; it is not manageable from Control Panel. The
 > service (and its web UI) runs entirely under this unprivileged account.
 
+### 3.1 Grant `sc-photosift` read access to the Photos folder
+
+The service account is created by the package install, but it has **no access
+to any shared folder by default**. In *local folder* source mode (and for DSM
+API scans that read files from disk) PhotoSift runs as `sc-photosift`, so you
+must grant it read permission on the Photos library folder (e.g. `photo`):
+
+1. Open **File Station**, right-click the `photo` shared folder (or any folder
+   you want PhotoSift to scan) and choose **Properties**.
+
+   ![File Station: right-click the photo folder and open Properties](images/perm-01-filestation-properties.png)
+
+2. Switch to the **Permission** tab and click **Create**.
+
+   ![Edit Shared Folder: Permission tab, Create button](images/perm-02-permission-tab-create.png)
+
+3. In the **Permission Editor**, search for the user `sc-photosift`
+   (start typing `sc-p` and pick it from the list).
+
+   ![Permission Editor: search for sc-photosift](images/perm-03-permission-editor-search-user.png)
+
+4. Tick all five **Read** checkboxes (Traverse folders/Execute files, List
+   folders/Read data, Read attributes, Read extended attributes, Read
+   permissions), then click **Done**. Do **not** grant any write permission —
+   PhotoSift is strictly read-only.
+
+   ![Permission Editor: tick the Read checkboxes](images/perm-04-read-checkboxes.png)
+
+5. Verify the entry shows **Allow / Read**, and make sure
+   **"Apply to this folder, sub-folders and files"** is checked so the
+   permission applies recursively to all subfolders. Click **Save**.
+
+   ![Verify Allow + Read and the recursive apply option](images/perm-05-verify-recursive.png)
+
+> **Note:** on libraries with many files and subfolders DSM may take several
+> minutes to propagate the permissions to every entry — this is normal. Wait
+> until the operation completes before starting a scan; otherwise the service
+> may still hit "Permission denied" on some subfolders.
+
 ## 4. Install via SSH (fallback)
 
 If Package Center refuses the file, use the Synology package tool directly:
