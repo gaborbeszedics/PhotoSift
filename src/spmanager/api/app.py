@@ -25,6 +25,7 @@ from ..local_source import LocalFolderSource
 from ..models import MediaItem
 from ..scanner import ScanEvent, ScanReport
 from ..storage import REVIEW_STATUSES, ScanStore
+from ..version import BUILD, BUILD_TIME, VERSION
 from ..vision.client import VisionClient, VisionConfig
 from .auth import AuthStore
 from .export import build_csv_export
@@ -35,7 +36,7 @@ from .settings import SettingsStore
 logger = logging.getLogger(__name__)
 
 #: Paths reachable without a session token.
-PUBLIC_PATHS = frozenset({"/api/health", "/api/auth/status", "/api/auth/login"})
+PUBLIC_PATHS = frozenset({"/api/health", "/api/auth/status", "/api/auth/login", "/api/version"})
 
 #: Sentinel returned in place of real secrets; PUT keeps the stored value when seen.
 #: Legacy: GET now returns real values so the UI can reveal them on demand; the
@@ -47,6 +48,10 @@ SETTINGS_SECTIONS = ("vision", "scoring", "dsm")
 
 #: Image extensions eligible for WebP compression (estimate + actual).
 IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".tif", ".gif"})
+
+#: Image formats browsers cannot render natively. When served via ``/file`` these
+#: are transcoded to JPEG with FFmpeg so the media viewer can display them.
+NON_BROWSER_IMAGE_EXTS = frozenset({".heic", ".heif", ".tiff", ".tif"})
 
 #: Sections carrying secret fields (kept for validation and legacy mask handling).
 SECRET_FIELDS: dict[str, str] = {"vision": "api_key", "dsm": "password"}
@@ -249,6 +254,7 @@ class App:
     def _register_routes(self) -> None:
         add = self._router.add
         add("GET", "/api/health", self._health)
+        add("GET", "/api/version", self._version)
         add("GET", "/api/auth/status", self._auth_status)
         add("POST", "/api/auth/setup", self._auth_setup)
         add("POST", "/api/auth/login", self._auth_login)
@@ -323,6 +329,10 @@ class App:
 
     def _health(self, request: Request, params: dict[str, str]) -> Response:
         return Response.json({"status": "ok"})
+
+    def _version(self, request: Request, params: dict[str, str]) -> Response:
+        """Report the running package version and build metadata."""
+        return Response.json({"version": VERSION, "build": BUILD, "built_at": BUILD_TIME})
 
     def _auth_status(self, request: Request, params: dict[str, str]) -> Response:
         token = request.bearer_token()
@@ -458,6 +468,20 @@ class App:
         if not file_path.is_file():
             raise ApiError(404, "file no longer exists on disk")
         ext = file_path.suffix.lower()
+
+        # Browsers cannot render HEIC/HEIF/TIFF natively; transcode to JPEG with
+        # FFmpeg so the media viewer can display them. Fall back to the raw bytes
+        # when transcoding is unavailable or fails.
+        if ext in NON_BROWSER_IMAGE_EXTS and self._thumbnail_runner is not None:
+            frame = extract_jpeg_frame(
+                str(file_path),
+                self._thumbnail_runner,
+                max_width=8192,
+                ffmpeg_bin=self._ffmpeg_bin,
+            )
+            if frame is not None:
+                return Response.bytes(frame, content_type="image/jpeg")
+
         content_type = self._MEDIA_MIME.get(ext, "application/octet-stream")
         try:
             data = file_path.read_bytes()

@@ -6,7 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from spmanager.filesystem import FilesystemError, browse_dir, ensure_writable
+from spmanager.filesystem import (
+    FilesystemError,
+    browse_dir,
+    detect_volume_roots,
+    ensure_writable,
+)
 
 
 class TestEnsureWritable:
@@ -79,3 +84,31 @@ class TestBrowseDir:
         (tmp_path / "sub").mkdir()
         result = browse_dir(str(tmp_path))
         assert result.dirs[0].path == str(tmp_path / "sub")
+
+
+class TestBrowseDirVolumeRestriction:
+    """The folder picker is confined to data volumes and the paths beneath them."""
+
+    def test_path_outside_allowed_roots_raises_403(self, tmp_path: Path):
+        root = tmp_path / "volume1"
+        root.mkdir()
+        with pytest.raises(FilesystemError) as exc_info:
+            browse_dir(str(tmp_path), allowed_roots=[str(root)])
+        assert exc_info.value.status == 403
+
+    def test_path_within_allowed_root_lists(self, tmp_path: Path):
+        root = tmp_path / "volume1"
+        (root / "photo" / "2024").mkdir(parents=True)
+        result = browse_dir(str(root / "photo"), allowed_roots=[str(root)])
+        assert [d.name for d in result.dirs] == ["2024"]
+
+    def test_path_equal_to_allowed_root_lists(self, tmp_path: Path):
+        root = tmp_path / "volume1"
+        (root / "photo").mkdir(parents=True)
+        result = browse_dir(str(root), allowed_roots=[str(root)])
+        assert [d.name for d in result.dirs] == ["photo"]
+
+    def test_detect_volume_roots_returns_list(self):
+        # Off-NAS (development/CI) there are no /volumeN roots, but the helper
+        # must never raise and always return a list.
+        assert isinstance(detect_volume_roots(), list)

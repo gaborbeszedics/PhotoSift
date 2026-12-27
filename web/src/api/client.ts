@@ -92,6 +92,13 @@ export class ApiClient {
     return this.request("POST", "/api/auth/logout");
   }
 
+  // -- meta ------------------------------------------------------------------
+
+  /** Running package version and build metadata (shown in the header). */
+  getVersion(): Promise<{ version: string; build: number; built_at: string }> {
+    return this.request("GET", "/api/version");
+  }
+
   // -- items -----------------------------------------------------------------
 
   getItems(query: ItemQuery = {}): Promise<ItemListResponse> {

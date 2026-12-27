@@ -51,6 +51,7 @@ export default function App() {
 
   return (
     <Layout
+      client={client}
       activeView={view.name}
       onNavigate={navigate}
       onLogout={handleLogout}

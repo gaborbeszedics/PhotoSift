@@ -15,13 +15,15 @@ import {
 } from "@mui/material";
 import TranslateIcon from "@mui/icons-material/Translate";
 import CheckIcon from "@mui/icons-material/Check";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
+import { type ApiClient } from "../api/client";
 import { LOCALES, useI18n } from "../i18n";
 
 export type ViewName = "dashboard" | "browser" | "item" | "settings" | "logs";
 
 interface LayoutProps {
+  client: ApiClient;
   activeView: ViewName;
   onNavigate: (view: ViewName) => void;
   onLogout: () => void;
@@ -29,6 +31,7 @@ interface LayoutProps {
 }
 
 export default function Layout({
+  client,
   activeView,
   onNavigate,
   onLogout,
@@ -36,6 +39,26 @@ export default function Layout({
 }: LayoutProps) {
   const { t, locale, setLocale } = useI18n();
   const [langAnchor, setLangAnchor] = useState<HTMLElement | null>(null);
+  const [versionLabel, setVersionLabel] = useState<string>("");
+
+  useEffect(() => {
+    let cancelled = false;
+    client
+      .getVersion()
+      .then((info) => {
+        if (cancelled) return;
+        let label = info.version;
+        if (info.build > 0) label += ` · build ${info.build}`;
+        if (info.built_at) label += ` · ${info.built_at}`;
+        setVersionLabel(label);
+      })
+      .catch(() => {
+        // Version is decorative; ignore failures.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client]);
   const tabIndex =
     activeView === "logs"
       ? 3
@@ -60,9 +83,28 @@ export default function Layout({
             }}
             aria-hidden
           />
-          <Typography variant="h6" sx={{ flexGrow: 1 }} noWrap>
-            {t("appTitle")}
-          </Typography>
+          <Box
+            sx={{
+              flexGrow: 1,
+              display: "flex",
+              alignItems: "baseline",
+              gap: 1,
+              minWidth: 0,
+            }}
+          >
+            <Typography variant="h6" noWrap>
+              {t("appTitle")}
+            </Typography>
+            {versionLabel && (
+              <Typography
+                variant="body2"
+                sx={{ opacity: 0.75, whiteSpace: "nowrap" }}
+                noWrap
+              >
+                ({versionLabel})
+              </Typography>
+            )}
+          </Box>
           <IconButton
             color="inherit"
             aria-label="language menu"

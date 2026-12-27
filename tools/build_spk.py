@@ -28,6 +28,7 @@ Requires ``web/dist`` to exist (run ``npm run build`` in ``web/`` first).
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import io
 import json
@@ -336,6 +337,22 @@ HOOK_SCRIPTS = {
 }
 
 
+def _write_build_meta(pkg_dir: Path, meta: dict[str, str]) -> None:
+    """Write ``_build_meta.py`` into the packaged ``spmanager`` package.
+
+    Injects the SPK revision as ``BUILD`` and the current UTC time as
+    ``BUILD_TIME`` so the web UI can display the exact build in the header.
+    """
+    build = meta.get("SPK_REV", "0")
+    built_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    content = (
+        '"""Build metadata injected by tools/build_spk.py (do not edit)."""\n'
+        f"BUILD = {int(build) if build.isdigit() else 0}\n"
+        f'BUILD_TIME = "{built_at}"\n'
+    )
+    (pkg_dir / "_build_meta.py").write_text(content, encoding="utf-8")
+
+
 def build_spk(
     out_path: Path,
     *,
@@ -362,6 +379,7 @@ def build_spk(
         (staging / "share" / "photosift").mkdir(parents=True)
         shutil.copytree(src_pkg, staging / "share" / "photosift" / "spmanager")
         shutil.copytree(web_dist, staging / "share" / "photosift" / "web")
+        _write_build_meta(staging / "share" / "photosift" / "spmanager", meta)
 
         package_tgz = work / "package.tgz"
         package_md5 = build_package_tgz(staging, package_tgz)

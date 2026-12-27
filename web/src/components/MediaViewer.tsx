@@ -215,20 +215,22 @@ export default function MediaViewer({ client, item, open, onClose }: MediaViewer
               </Typography>
             )}
 
-            <Box sx={{ mt: 1.5, display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
-              <Button
-                size="small"
-                variant="contained"
-                startIcon={<SaveAltIcon />}
-                disabled={compressing || loadingCompress}
-                onClick={handleCompress}
-              >
-                {compressing ? t("compressing") : t("compress")}
-              </Button>
-              <Typography variant="caption" color="text.secondary">
-                {t("writePermissionHint")}
-              </Typography>
-            </Box>
+            {compressInfo && (
+              <Box sx={{ mt: 1.5, display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+                <Button
+                  size="small"
+                  variant="contained"
+                  startIcon={<SaveAltIcon />}
+                  disabled={compressing || loadingCompress}
+                  onClick={handleCompress}
+                >
+                  {compressing ? t("compressing") : t("compress")}
+                </Button>
+                <Typography variant="caption" color="text.secondary">
+                  {t("writePermissionHint")}
+                </Typography>
+              </Box>
+            )}
             {compressMsg && (
               <Alert severity={compressMsg.ok ? "success" : "error"} sx={{ mt: 1 }}>
                 {compressMsg.text}

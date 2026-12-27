@@ -167,6 +167,14 @@ class TestHealthAndRouting:
         response = env.app.handle(Request.create("DELETE", "/api/health", "", headers))
         assert response.status == 405
 
+    def test_version_is_public(self, env):
+        response = get(env.app, "/api/version")
+        assert response.status == 200
+        payload = json.loads(response.body)
+        assert payload["version"]
+        assert "build" in payload
+        assert "built_at" in payload
+
 
 class TestAuthMiddleware:
     def test_protected_path_without_token_401(self, env):
@@ -389,6 +397,48 @@ class TestFileEndpoint:
     def test_file_requires_auth(self, env):
         self._seed_with_file(env, "a", "test.jpg", b"\xff\xd8")
         assert get(env.app, "/api/items/a/file").status == 401
+
+    def _app_with_runner(self, env, runner):
+        from spmanager.api.app import App
+
+        return App(
+            scan_store=env.scan_store,
+            auth_store=env.auth_store,
+            settings_store=env.settings_store,
+            scanner_factory=lambda: FakeScanner(),
+            thumbnail_runner=runner,
+        )
+
+    def test_file_heic_transcoded_to_jpeg(self, env):
+        # Browsers cannot render HEIC; the server transcodes it to JPEG via FFmpeg.
+        token = setup_admin(env.app)
+        self._seed_with_file(env, "h", "photo.heic", b"\x00\x00\x00\x1cheic" + b"x" * 50)
+        runner = SimpleNamespace(run_bytes=lambda args: (0, b"\xff\xd8\xff\xe0JPEGDATA", b""))
+        app = self._app_with_runner(env, runner)
+        response = get(app, "/api/items/h/file", token=token)
+        assert response.status == 200
+        assert response.headers["Content-Type"] == "image/jpeg"
+        assert response.body.startswith(b"\xff\xd8")
+
+    def test_file_heic_falls_back_to_raw_when_transcode_fails(self, env):
+        # When FFmpeg cannot decode the file, serve the original bytes unchanged.
+        token = setup_admin(env.app)
+        self._seed_with_file(env, "h", "photo.heic", b"RAWHEICDATA")
+        runner = SimpleNamespace(run_bytes=lambda args: (1, b"", b"err"))
+        app = self._app_with_runner(env, runner)
+        response = get(app, "/api/items/h/file", token=token)
+        assert response.status == 200
+        assert response.body == b"RAWHEICDATA"
+
+    def test_file_jpeg_not_transcoded(self, env):
+        # Regular JPEGs are served as-is even when a runner is configured.
+        token = setup_admin(env.app)
+        self._seed_with_file(env, "a", "test.jpg", b"\xff\xd8\xff\xe0" + b"x" * 100)
+        runner = SimpleNamespace(run_bytes=lambda args: (0, b"SHOULD_NOT_BE_USED", b""))
+        app = self._app_with_runner(env, runner)
+        response = get(app, "/api/items/a/file", token=token)
+        assert response.status == 200
+        assert response.body.startswith(b"\xff\xd8")
 
 
 class TestCompressEstimateEndpoint:

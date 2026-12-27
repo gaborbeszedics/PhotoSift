@@ -332,7 +332,7 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   model: "Modell neve",
   aiResponseLanguage: "AI válasz nyelve",
   aiResponseLanguageHelp:
-    "Az a nyelv, amelyet a vision modell a leírásokhoz és címkékhez használ. Az „Auto” a menüben kiválasztott felületi nyelvhez igazodik; válassz rögzített nyelvet, ha felül akarod írdni.",
+    "Az a nyelv, amelyet a vision modell a leírásokhoz és címkékhez használ. Az „Auto” a menüben kiválasztott felületi nyelvhez igazodik; válassz rögzített nyelvet, ha felül akarod írni.",
   aiLangAuto: "Auto – a felület nyelve szerint",
   scoring: "Pontozás",
   keepThreshold: "Megtartási küszöb",
