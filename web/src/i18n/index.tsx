@@ -104,8 +104,14 @@ export const en = {
   model: "Model name",
   scoring: "Scoring",
   keepThreshold: "Keep threshold",
+  keepThresholdHelp:
+    "Items whose total score reaches this value are classified as \"keep\" (provided no hard rule fired). Raise it to be more selective about what counts as a keeper; lower it to accept more items. Default: 0.65.",
   reviewThreshold: "Review threshold",
+  reviewThresholdHelp:
+    "This is the boundary between \"review\" and \"discard candidate\": items scoring below it are flagged for possible deletion, items between this value and the keep threshold go to the review queue. Default: 0.40.",
   semanticWeight: "Semantic weight",
+  semanticWeightHelp:
+    "How much the AI vision analysis (content relevance + subject quality) contributes to the total score relative to the technical checks. Higher values let the AI opinion dominate; 0 ignores the semantic layer entirely. Default: 0.30.",
   save: "Save",
   saved: "Settings saved.",
 
@@ -208,8 +214,14 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   model: "Modell neve",
   scoring: "Pontozás",
   keepThreshold: "Megtartási küszöb",
+  keepThresholdHelp:
+    "Azok az elemek, amelyek teljes pontszáma eléri ezt az értéket, \"megtartandó\" besorolást kapnak (feltéve, hogy egyik kemény szabály sem érvényesült). Magasabbra állítva válogatósabb a rendszer, alacsonyabbra engedékenyebb. Alapértelmezés: 0,65.",
   reviewThreshold: "Átnézési küszöb",
+  reviewThresholdHelp:
+    "Ez a határ az \"átnézendő\" és az \"eltávolítási jelölt\" között: az e érték alatti elemek potenciális törlésnek jelölődnek, az e érték és a megtartási küszöb közötti elemek az átnézési sorba kerülnek. Alapértelmezés: 0,40.",
   semanticWeight: "Szemantikai súly",
+  semanticWeightHelp:
+    "Megadja, hogy az AI-elemzés (tartalmi relevancia + tárgyminőség) mennyire befolyásolja a teljes pontszámot a technikai ellenőrzésekhez képest. A magasabb érték az AI véleményét erősíti; 0 esetén a szemantikai réteg teljesen figyelmen kívül marad. Alapértelmezés: 0,30.",
   save: "Mentés",
   saved: "A beállítások mentése kész.",
 

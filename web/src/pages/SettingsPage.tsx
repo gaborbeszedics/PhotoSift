@@ -11,10 +11,12 @@ import {
   Stack,
   Switch,
   TextField,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 import VisibilityIcon from "@mui/icons-material/Visibility";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import { useEffect, useState } from "react";
 
 import type { ApiClient } from "../api/client";
@@ -362,7 +364,13 @@ export default function SettingsPage({ client }: SettingsPageProps) {
             getAriaLabel={() => t("keepThreshold")}
           />
           <Typography variant="body2" color="text.secondary">
-            {t("keepThreshold")}: {Number(scoring.keep_threshold).toFixed(2)}
+            {t("keepThreshold")}: {Number(scoring.keep_threshold).toFixed(2)}{" "}
+            <Tooltip title={t("keepThresholdHelp")} arrow>
+              <InfoOutlinedIcon
+                fontSize="small"
+                sx={{ verticalAlign: "text-bottom", color: "text.disabled" }}
+              />
+            </Tooltip>
           </Typography>
           <Slider
             valueLabelDisplay="auto"
@@ -376,7 +384,13 @@ export default function SettingsPage({ client }: SettingsPageProps) {
             getAriaLabel={() => t("reviewThreshold")}
           />
           <Typography variant="body2" color="text.secondary">
-            {t("reviewThreshold")}: {Number(scoring.review_threshold).toFixed(2)}
+            {t("reviewThreshold")}: {Number(scoring.review_threshold).toFixed(2)}{" "}
+            <Tooltip title={t("reviewThresholdHelp")} arrow>
+              <InfoOutlinedIcon
+                fontSize="small"
+                sx={{ verticalAlign: "text-bottom", color: "text.disabled" }}
+              />
+            </Tooltip>
           </Typography>
           <Slider
             valueLabelDisplay="auto"
@@ -390,7 +404,13 @@ export default function SettingsPage({ client }: SettingsPageProps) {
             getAriaLabel={() => t("semanticWeight")}
           />
           <Typography variant="body2" color="text.secondary">
-            {t("semanticWeight")}: {Number(scoring.semantic_weight).toFixed(2)}
+            {t("semanticWeight")}: {Number(scoring.semantic_weight).toFixed(2)}{" "}
+            <Tooltip title={t("semanticWeightHelp")} arrow>
+              <InfoOutlinedIcon
+                fontSize="small"
+                sx={{ verticalAlign: "text-bottom", color: "text.disabled" }}
+              />
+            </Tooltip>
           </Typography>
           <Button variant="contained" onClick={saveScoring} sx={{ justifySelf: "start" }}>
             {t("save")}

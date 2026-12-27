@@ -83,7 +83,9 @@ test("review workflow marks an item as reviewed", async ({ page }) => {
 test("settings save shows a confirmation", async ({ page }) => {
   await signIn(page);
   await page.getByRole("tab", { name: "Settings" }).click();
-  await page.getByLabel("Keep threshold").fill("0.7");
+  // Target the slider role explicitly: the info-icon tooltip also carries an
+  // aria-label mentioning "keep threshold", which would break getByLabel.
+  await page.getByRole("slider", { name: "Keep threshold" }).fill("0.7");
   // Save the Scoring card via its own form (the DSM and Vision cards come first).
   const scoringCard = page.getByText("Scoring").locator("xpath=ancestor::div[contains(@class,'MuiPaper')]");
   await scoringCard.getByRole("button", { name: "Save" }).click();
