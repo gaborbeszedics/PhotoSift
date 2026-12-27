@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from datetime import timedelta
 
+import pytest
+
 from spmanager.checks import CheckConfig
 from spmanager.models import MediaType
 from spmanager.scanner import IncrementalScanner
@@ -365,5 +367,68 @@ class TestScanEvents:
         # Backward compatibility: scan() without on_event still works.
         media_source.set_items([make_item("a")])
         scanner = IncrementalScanner(media_source, store)
+        report = scanner.scan()
+        assert report.analyzed_item_ids == ["a"]
+
+
+class TestParallelAnalysis:
+    """Phase 2: ThreadPoolExecutor-based parallel analysis."""
+
+    def test_parallel_scan_analyzes_all_items(self, media_source, store):
+        media_source.set_items([make_item(f"item-{i}") for i in range(8)])
+        scanner = IncrementalScanner(media_source, store, max_workers=4)
+        report = scanner.scan()
+        assert report.new_items == 8
+        assert set(report.analyzed_item_ids) == {f"item-{i}" for i in range(8)}
+
+    def test_parallel_matches_sequential_results(self, media_source, store):
+        items = [make_item(f"p{i}") for i in range(6)]
+        media_source.set_items(items)
+        ids = [f"p{i}" for i in range(6)]
+        IncrementalScanner(media_source, store, max_workers=1).scan()
+        seq_scores = {i: store.get_item_score(i)["total_score"] for i in ids}
+
+        # Fresh store for the parallel run to avoid fingerprint short-circuits.
+        import tempfile
+        from pathlib import Path
+
+        from spmanager.storage import ScanStore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            par_store = ScanStore(Path(tmp) / "par.db")
+            IncrementalScanner(media_source, par_store, max_workers=4).scan()
+            par_scores = {i: par_store.get_item_score(i)["total_score"] for i in ids}
+            par_store.close()
+        assert par_scores == seq_scores
+
+    def test_parallel_progress_events_are_complete(self, media_source, store):
+        media_source.set_items([make_item(f"w{i}") for i in range(5)])
+        scanner = IncrementalScanner(media_source, store, max_workers=3)
+        events = []
+        scanner.scan(on_event=events.append)
+        done = [e for e in events if e.type == "item_done"]
+        assert len(done) == 5
+        assert sorted(e.processed for e in done) == [1, 2, 3, 4, 5]
+        # Exactly one event reports the final state.
+        final = [e for e in done if e.remaining == 0]
+        assert len(final) == 1
+
+    def test_worker_exception_propagates(self, media_source, store):
+        media_source.set_items([make_item("a"), make_item("b")])
+
+        class BrokenRunner(FakeProbeRunner):
+            def run(self, args):
+                raise RuntimeError("worker boom")
+
+        scanner = IncrementalScanner(
+            media_source, store, probe_runner=BrokenRunner(), max_workers=2
+        )
+        with pytest.raises(RuntimeError, match="worker boom"):
+            scanner.scan()
+
+    def test_max_workers_below_one_clamps_to_one(self, media_source, store):
+        media_source.set_items([make_item("a")])
+        scanner = IncrementalScanner(media_source, store, max_workers=0)
+        assert scanner._max_workers == 1  # noqa: SLF001 - behavior check
         report = scanner.scan()
         assert report.analyzed_item_ids == ["a"]

@@ -186,6 +186,42 @@ def test_scanner_factory_local_source_mode(tmp_path: Path) -> None:
         settings_store.close()
 
 
+def test_scan_workers_setting_defaults_and_overrides(tmp_path: Path) -> None:
+    from spmanager.__main__ import _scan_workers_setting
+
+    settings_store = SettingsStore(tmp_path / "settings.db")
+    try:
+        assert _scan_workers_setting(settings_store) == 4  # default
+        settings_store.set("scoring", {"scan_workers": 8})
+        assert _scan_workers_setting(settings_store) == 8
+        settings_store.set("scoring", {"scan_workers": 0})  # invalid -> default
+        assert _scan_workers_setting(settings_store) == 4
+        settings_store.set("scoring", {"scan_workers": "many"})  # wrong type
+        assert _scan_workers_setting(settings_store) == 4
+    finally:
+        settings_store.close()
+
+
+def test_scanner_factory_uses_configured_worker_count(tmp_path: Path) -> None:
+    from spmanager.__main__ import _build_scanner_factory
+
+    media_dir = tmp_path / "photo"
+    media_dir.mkdir()
+    config = RuntimeConfig(data_dir=tmp_path, host="127.0.0.1", port=0)
+    settings_store = SettingsStore(tmp_path / "settings.db")
+    settings_store.set("dsm", {"source_type": "local", "folder_id": str(media_dir)})
+    settings_store.set("scoring", {"scan_workers": 6})
+    scan_store = ScanStore(tmp_path / "scan.db")
+    try:
+        factory = _build_scanner_factory(config, scan_store, settings_store)
+        scanner = factory()
+        assert isinstance(scanner, IncrementalScanner)
+        assert scanner._max_workers == 6  # noqa: SLF001 — test wiring
+    finally:
+        scan_store.close()
+        settings_store.close()
+
+
 def test_scanner_factory_incomplete_dsm_settings_fall_back_to_env(tmp_path: Path) -> None:
     """A partial ``dsm`` section (missing folder id) does not enable scanning."""
     from spmanager.__main__ import _build_scanner_factory

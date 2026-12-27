@@ -248,15 +248,33 @@ def _build_scanner_factory(
                 review_threshold=float(scoring.get("review_threshold", 0.40)),
             )
 
+        workers = _scan_workers_setting(settings_store)
+        logger.info("Scan analysis workers: %d", workers)
         return IncrementalScanner(
             source,
             scan_store,
             probe_runner=SubprocessRunner(),
             analyzer=analyzer,
             scoring_config=scoring_config,
+            max_workers=workers,
         )
 
     return factory
+
+
+def _scan_workers_setting(settings_store: SettingsStore) -> int:
+    """Resolve the analysis worker count from settings (default 4).
+
+    Reads ``scoring.scan_workers`` when present and valid; falls back to 4.
+    Analysis is I/O-bound (ffprobe/ffmpeg subprocesses, vision HTTP calls),
+    so a small pool gives a large speedup without stressing the NAS.
+    """
+    stored = settings_store.get("scoring")
+    if isinstance(stored, dict):
+        raw = stored.get("scan_workers")
+        if isinstance(raw, int) and 1 <= raw <= 32:
+            return raw
+    return 4
 
 
 def build_app(config: RuntimeConfig) -> tuple[App, list[Any]]:

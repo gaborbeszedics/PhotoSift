@@ -12,8 +12,10 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from .checks import CheckConfig, run_technical_checks
@@ -89,6 +91,7 @@ class IncrementalScanner:
         duplicate_threshold: int = 5,
         analyzer: VisionAnalyzer | None = None,
         scoring_config: ScoringConfig | None = None,
+        max_workers: int = 1,
     ) -> None:
         self._source = source
         self._store = store
@@ -99,6 +102,10 @@ class IncrementalScanner:
         self._duplicate_threshold = duplicate_threshold
         self._analyzer = analyzer
         self._scoring_config = scoring_config or ScoringConfig()
+        #: Number of analysis workers; 1 keeps the sequential behavior.
+        self._max_workers = max(1, max_workers)
+        #: Guards report mutations when analysis runs in parallel.
+        self._report_lock = threading.Lock()
 
     def scan(
         self,
@@ -152,41 +159,60 @@ class IncrementalScanner:
             )
 
         # Pass 2: analyze pending items, emitting stage + progress events.
+        # With max_workers > 1 the analysis runs in a thread pool (ffprobe /
+        # ffmpeg subprocesses and vision HTTP calls are I/O-bound); store
+        # writes are serialized by LockedConnection and report mutations by
+        # _report_lock. item_done/progress events stay ordered by completion.
         started = time.monotonic()
-        for index, item in enumerate(pending):
+        done_count = 0
+
+        def run_item(index: int, item: MediaItem) -> None:
+            nonlocal done_count
             if on_event is not None:
                 elapsed = time.monotonic() - started
-                per_item = elapsed / (index or 1)
+                per_item = elapsed / (done_count or 1)
                 on_event(
                     ScanEvent(
                         type="stage",
                         stage=STAGE_PROBE,
                         item_id=item.item_id,
                         path=item.path,
-                        processed=index,
-                        remaining=len(pending) - index,
+                        processed=done_count,
+                        remaining=len(pending) - done_count,
                         total=len(items),
-                        eta_seconds=per_item * (len(pending) - index),
+                        eta_seconds=per_item * (len(pending) - done_count),
                     )
                 )
             self._analyze(item, report, on_event=on_event, index=index, pending=pending)
             if progress is not None:
                 progress(item)
+            with self._report_lock:
+                done_count += 1
+                completed = done_count
             if on_event is not None:
                 elapsed = time.monotonic() - started
-                per_item = elapsed / (index + 1)
-                remaining = len(pending) - index - 1
+                per_item = elapsed / completed
+                remaining = len(pending) - completed
                 on_event(
                     ScanEvent(
                         type="item_done",
                         item_id=item.item_id,
                         path=item.path,
-                        processed=index + 1,
+                        processed=completed,
                         remaining=remaining,
                         total=len(items),
                         eta_seconds=per_item * remaining,
                     )
                 )
+
+        if self._max_workers == 1:
+            for index, item in enumerate(pending):
+                run_item(index, item)
+        else:
+            with ThreadPoolExecutor(max_workers=self._max_workers) as pool:
+                futures = [pool.submit(run_item, index, item) for index, item in enumerate(pending)]
+                for future in futures:
+                    future.result()  # re-raise worker exceptions on the scan thread
 
         report.removed_items = len(self._store.mark_missing(seen_ids))
         report.duplicate_groups = self._cluster_duplicates()
@@ -271,7 +297,8 @@ class IncrementalScanner:
             score.hard_rule_triggered,
             json.dumps(score.contributions, sort_keys=True),
         )
-        report.analyzed_item_ids.append(item.item_id)
+        with self._report_lock:
+            report.analyzed_item_ids.append(item.item_id)
 
     def _semantic_analysis(self, item: MediaItem) -> SemanticAnalysis | None:
         """Run semantic analysis when an analyzer is configured (best effort)."""

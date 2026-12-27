@@ -95,6 +95,9 @@ class ScanService:
         self.error: str | None = None
         self._ever_started = False
         self.progress: dict[str, Any] | None = None
+        #: item_id -> current stage/path while items are being analyzed in
+        #: parallel (Phase 2); cleared when an item finishes.
+        self.item_stages: dict[str, dict[str, Any]] = {}
 
     def start(self) -> bool:
         """Begin a scan in the background; returns False when one is running."""
@@ -104,6 +107,7 @@ class ScanService:
             self.state = "running"
             self.error = None
             self.progress = None
+            self.item_stages = {}
             self._ever_started = True
             threading.Thread(target=self._run, daemon=True).start()
             return True
@@ -115,6 +119,7 @@ class ScanService:
                 "last_report": self.last_report,
                 "error": self.error,
                 "progress": self.progress,
+                "item_stages": dict(self.item_stages),
             }
 
     def _on_scan_event(self, event: ScanEvent) -> None:
@@ -132,11 +137,18 @@ class ScanService:
             elif event.type == "stage" and self.progress is not None:
                 self.progress["stage"] = event.stage
                 self.progress["current_path"] = event.path
+                if event.item_id is not None:
+                    self.item_stages[event.item_id] = {
+                        "stage": event.stage,
+                        "path": event.path,
+                    }
             elif event.type == "item_done" and self.progress is not None:
                 self.progress["processed"] = event.processed
                 self.progress["remaining"] = event.remaining
                 self.progress["eta_seconds"] = event.eta_seconds
                 self.progress["stage"] = None
+                if event.item_id is not None:
+                    self.item_stages.pop(event.item_id, None)
         self._publish(
             {
                 "type": event.type,

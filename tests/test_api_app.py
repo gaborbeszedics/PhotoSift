@@ -730,3 +730,28 @@ class TestScanServiceEvents:
         assert progress["remaining"] == 1
         assert progress["total"] == 3
         assert progress["eta_seconds"] == 42.0
+
+    def test_item_stages_tracked_per_item(self):
+        from spmanager.api.app import ScanService
+        from spmanager.scanner import ScanEvent, ScanReport
+
+        class TwoItemScanner:
+            """Emits interleaved stage events for two items (parallel scan)."""
+
+            def scan(self, progress=None, on_event=None):
+                if on_event is not None:
+                    on_event(ScanEvent(type="scan_start", processed=0, remaining=2, total=2))
+                    on_event(ScanEvent(type="stage", stage="probe", item_id="a", path="/p/a.jpg"))
+                    on_event(ScanEvent(type="stage", stage="vision", item_id="b", path="/p/b.jpg"))
+                    on_event(ScanEvent(type="item_done", item_id="a", processed=1, remaining=1))
+                    on_event(ScanEvent(type="item_done", item_id="b", processed=2, remaining=0))
+                return ScanReport(total_items=2, new_items=2)
+
+        service = ScanService(TwoItemScanner)
+        assert service.start() is True
+        deadline = time.time() + 5
+        while service.status()["state"] == "running" and time.time() < deadline:
+            time.sleep(0.05)
+        status = service.status()
+        # Both items finished, so their stage entries are cleared.
+        assert status["item_stages"] == {}
