@@ -171,12 +171,14 @@ def build_info(meta: dict[str, str], package_md5: str) -> str:
     changelog = meta.get("CHANGELOG", "").replace('"', '\\"')
     if changelog:
         lines.append(f'changelog="{changelog}"')
-    # NOTE: install_dep_packages is intentionally NOT emitted for local test
-    # builds. DSM 7's manual-install dependency check reports already-installed
-    # dependencies (python314, ffmpeg7) as missing and blocks the install with
-    # no override. The runtime prerequisites are documented in
-    # docs/manual-install.md and enforced at service start instead. The official
-    # SynoCommunity build (Phase 5) declares them via spksrc SPK_DEPENDS.
+    # Declare runtime dependencies the same way spksrc does (mk/spksrc.spk.mk:
+    # install_dep_packages="$(SPK_DEPENDS)"). The earlier false "missing
+    # dependency" block was caused by CRLF line endings in INFO (the trailing
+    # \r corrupted the last package token); all SPK text files are now written
+    # with LF via _write_lf, so the check works correctly.
+    depends = meta.get("SPK_DEPENDS", "").replace('"', "")
+    if depends:
+        lines.append(f'install_dep_packages="{depends}"')
     lines.append(f'checksum="{package_md5}"')
     return "\n".join(lines) + "\n"
 
@@ -211,7 +213,15 @@ PKG_DEST="${SYNOPKG_PKGDEST:-${PKG_ROOT}/target}"
 PKG_VAR="${SYNOPKG_PKGVAR:-${PKG_ROOT}/var}"
 
 PYTHON_DIR="/var/packages/python314/target/bin"
-FFMPEG_DIR="/var/packages/ffmpeg7/target/bin"
+# Pick the newest installed SynoCommunity FFmpeg package (ffmpeg8 preferred,
+# older ones as fallback) so the service works regardless of which is present.
+FFMPEG_DIR=""
+for _ff_pkg in ffmpeg8 ffmpeg7 ffmpeg6 ffmpeg5 ffmpeg4; do
+    if [ -d "/var/packages/${_ff_pkg}/target/bin" ]; then
+        FFMPEG_DIR="/var/packages/${_ff_pkg}/target/bin"
+        break
+    fi
+done
 SHARE_DIR="${PKG_DEST}/share/photosift"
 PID_FILE="${PKG_VAR}/${PKG_NAME}.pid"
 LOG_FILE="${PKG_VAR}/${PKG_NAME}.log"
@@ -344,7 +354,7 @@ def _write_build_meta(pkg_dir: Path, meta: dict[str, str]) -> None:
     ``BUILD_TIME`` so the web UI can display the exact build in the header.
     """
     build = meta.get("SPK_REV", "0")
-    built_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    built_at = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d %H:%M UTC")
     content = (
         '"""Build metadata injected by tools/build_spk.py (do not edit)."""\n'
         f"BUILD = {int(build) if build.isdigit() else 0}\n"

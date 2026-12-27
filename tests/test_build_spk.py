@@ -32,7 +32,7 @@ def meta() -> dict[str, str]:
         "HOMEPAGE": "https://example.com/photosift",
         "ADMIN_PORT": "8715",
         "SERVICE_PORT": "8715",
-        "SPK_DEPENDS": '"python314 ffmpeg7"',
+        "SPK_DEPENDS": '"python314 ffmpeg8"',
         "CHANGELOG": "Initial release.",
     }
 
@@ -178,10 +178,10 @@ def test_info_contains_fields_and_matching_checksum(
     assert 'arch="noarch"' in info_text
     assert 'displayname="PhotoSift"' in info_text
     assert 'adminport="8715"' in info_text
-    # Local test builds must NOT declare install_dep_packages: DSM 7's manual
-    # install reports already-installed deps (python314, ffmpeg7) as missing and
-    # blocks the install. Prerequisites are documented + enforced at service start.
-    assert "install_dep_packages" not in info_text
+    # Runtime dependencies are declared exactly like spksrc does, so Package
+    # Center can resolve them. (The earlier false "missing dependency" block was
+    # a CRLF-in-INFO artifact, fixed by writing all text files with LF.)
+    assert 'install_dep_packages="python314 ffmpeg8"' in info_text
     # Quotes inside the description must be escaped.
     assert '\\"test\\"' in info_text
 
@@ -253,9 +253,12 @@ def test_start_stop_status_script_contract() -> None:
     # The service log path is exposed so the web UI can show live logs.
     assert "SPMANAGER_LOG_FILE" in script
     # The service must fail fast with a clear message if the python314 runtime
-    # is missing (local builds do not declare install_dep_packages).
+    # is missing.
     assert "python3 not found" in script
     assert "python314" in script
+    # FFmpeg is located by probing the community packages newest-first, so the
+    # service works with ffmpeg8 or any older fallback.
+    assert "ffmpeg8 ffmpeg7 ffmpeg6 ffmpeg5 ffmpeg4" in script
     # purge = complete uninstall: removes the whole var directory.
     assert 'rm -rf "${PKG_VAR}"' in script
 

@@ -40,7 +40,7 @@ def test_makefile_exists() -> None:
     [
         ("SPK_NAME", "photosift"),
         ("SPK_VERS", "0.1.0"),
-        ("SPK_REV", "11"),
+        ("SPK_REV", "12"),
         ("SPK_ICON", "src/photosift.png"),
         ("PYTHON_PACKAGE", "python314"),
         ("STARTABLE", "yes"),
@@ -62,7 +62,8 @@ def test_makefile_is_noarch(makefile_text: str) -> None:
 def test_makefile_depends_on_python_and_ffmpeg_spks(makefile_text: str) -> None:
     depends = _makefile_var(makefile_text, "SPK_DEPENDS") or ""
     assert "python314" in depends
-    assert "ffmpeg7" in depends
+    # ffmpeg8 is the current SynoCommunity line (jellyfin/immich use it too).
+    assert "ffmpeg8" in depends
 
 
 def test_makefile_port_in_safe_range(makefile_text: str) -> None:
@@ -102,7 +103,10 @@ def test_service_setup_runs_module_with_data_dir(service_setup_text: str) -> Non
 
 
 def test_service_setup_adds_ffmpeg_to_path(service_setup_text: str) -> None:
-    assert "ffmpeg7/target/bin" in service_setup_text
+    # The setup probes community FFmpeg packages newest-first (ffmpeg8 preferred,
+    # older ones as fallback) instead of hard-coding a single version.
+    assert "ffmpeg8 ffmpeg7 ffmpeg6 ffmpeg5 ffmpeg4" in service_setup_text
+    assert "/var/packages/${_ff_pkg}/target/bin" in service_setup_text
 
 
 @pytest.mark.parametrize("name", ["install_uifile", "upgrade_uifile"])

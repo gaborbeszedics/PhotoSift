@@ -13,26 +13,26 @@ PhotoSift depends on two SynoCommunity packages:
 | Package | Why |
 | --- | --- |
 | `python314` | Python runtime (the payload is pure Python) |
-| `ffmpeg7` | Technical media probing (`ffprobe`) |
+| `ffmpeg8` | Technical media probing (`ffprobe`), thumbnails, HEIC display, WebP compression |
 
 Install them first:
 
 1. Add the SynoCommunity repository in **Package Center → Settings → Package
    Sources** (`https://packages.synocommunity.com`).
-2. Install **Python 3.14** and **FFmpeg 7** from Package Center.
+2. Install **Python 3.14** and **FFmpeg 8** from Package Center.
 
-> **These must be installed manually before PhotoSift.** The locally built SPK
-> does *not* declare them as `install_dep_packages`, because DSM 7's manual
-> install check falsely reports already-installed dependencies as missing and
-> blocks the upload with no override (see Troubleshooting). The service script
-> verifies the Python runtime at start and logs a clear error if it is absent.
+> The locally built SPK declares these as `install_dep_packages` (the same way
+> the official spksrc build does), so Package Center resolves them during
+> install. The service script additionally verifies the Python runtime at start
+> and locates FFmpeg by probing the community packages newest-first
+> (`ffmpeg8` → `ffmpeg7` → …), so an older FFmpeg still works as a fallback.
 >
 > Verify over SSH that both packages are present under their internal names:
 >
 > ```bash
-> synopkg list | grep -E 'python314|ffmpeg7'
+> synopkg list | grep -E 'python314|ffmpeg8'
 > ls /var/packages/python314/target/bin/python3 \
->    /var/packages/ffmpeg7/target/bin/ffprobe
+>    /var/packages/ffmpeg8/target/bin/ffprobe
 > ```
 
 ## 2. Build the SPK
@@ -217,15 +217,15 @@ wget -qO- http://127.0.0.1:8715/api/health
   the `.spk` you uploaded was built without `conf/privilege` (older builder
   versions). Rebuild with the current `tools/build_spk.py`, which embeds the
   non-root service user declaration, and upload the new file.
-- **"Please install the following package(s): python314 ffmpeg7"** even though
-  both are installed — this is a DSM 7 manual-install quirk: the dependency
-  check falsely reports installed packages as missing. Current local builds no
-  longer declare `install_dep_packages`, so this no longer occurs. If you hit
-  it with an older `.spk`, rebuild and re-upload. Confirm the runtimes exist
-  with the SSH commands in section 1.
+- **"Please install the following package(s): python314 ffmpeg8"** even though
+  both are installed — older local builds hit this false negative because INFO
+  was written with CRLF line endings on Windows (the trailing `\r` corrupted
+  the last dependency token). Current builds write all SPK text files with LF,
+  so the dependency check works. If you hit it with an older `.spk`, rebuild
+  and re-upload. Confirm the runtimes exist with the SSH commands in section 1.
 - **"Invalid package" / checksum error** — the `.spk` was corrupted in
   transfer; re-copy it in binary mode.
 - **Service starts but port 8715 is closed** — check the log file above; most
-  often `python314` or `ffmpeg7` is missing.
+  often `python314` or an FFmpeg package (`ffmpeg8`/`ffmpeg7`) is missing.
 - **Wizard never appears** — the local test build ships a minimal wizard; if
   DSM skips it, that is fine, the package still installs.

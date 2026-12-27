@@ -1,6 +1,6 @@
 SPK_NAME = photosift
 SPK_VERS = 0.1.0
-SPK_REV = 11
+SPK_REV = 12
 SPK_ICON = src/photosift.png
 
 # Pure-Python package (stdlib only, ADR-0012): one universal SPK for every
@@ -8,8 +8,10 @@ SPK_ICON = src/photosift.png
 override ARCH=noarch
 
 PYTHON_PACKAGE = python314
-# FFmpeg is provided by the community ffmpeg7 SPK, never bundled (Q02/ADR-0013).
-SPK_DEPENDS = "python314 ffmpeg7"
+# FFmpeg is provided by a SynoCommunity SPK, never bundled (Q02/ADR-0013).
+# ffmpeg8 is the current community line (jellyfin/immich already use it); the
+# service script also falls back to ffmpeg7/6/5/4 if only an older one exists.
+SPK_DEPENDS = "python314 ffmpeg8"
 
 MAINTAINER = gaborbeszedics
 DESCRIPTION = PhotoSift inspects Synology Photos media, scores it with technical checks and an optional LAN vision model, and provides a web UI to review and export low-value files. Read-only by design: it never modifies, moves, or deletes user media.
