@@ -6,7 +6,7 @@
 
 > **Status:** 🚧 Early development, feature-complete MVP. The analysis core, AI semantic layer,
 > web UI (dashboard, review queue, full-screen media viewer, compression estimates), and an
-> installable test SPK (rev 10) are implemented and verified on a real DSM 7.x NAS;
+> installable test SPK (rev 11) are implemented and verified on a real DSM 7.x NAS;
 > official SynoCommunity packaging is next — see [docs/06-roadmap.md](docs/06-roadmap.md),
 > the [feature guide](docs/features.md), and the
 > [manual install guide](docs/manual-install.md).

@@ -160,7 +160,7 @@ All endpoints require a session token (`Authorization: Bearer …`); media endpo
 ## 8. Packaging & deployment
 
 - Installable **SPK** for DSM 7.x (x86_64), built locally with `tools/build_spk.py`; current
-  revision 10. Runs as the dedicated `sc-photosift` service user on port **8715**.
+  revision 11. Runs as the dedicated `sc-photosift` service user on port **8715**.
 - Manual install guide with screenshots: [manual-install.md](manual-install.md).
 - All state (SQLite DB, settings, logs) lives under the package's `@appdata` area.
 
