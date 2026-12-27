@@ -171,12 +171,14 @@ def build_info(meta: dict[str, str], package_md5: str) -> str:
     changelog = meta.get("CHANGELOG", "").replace('"', '\\"')
     if changelog:
         lines.append(f'changelog="{changelog}"')
-    # Declare runtime dependencies the same way spksrc does (mk/spksrc.spk.mk:
-    # install_dep_packages="$(SPK_DEPENDS)"). The earlier false "missing
-    # dependency" block was caused by CRLF line endings in INFO (the trailing
-    # \r corrupted the last package token); all SPK text files are now written
-    # with LF via _write_lf, so the check works correctly.
-    depends = meta.get("SPK_DEPENDS", "").replace('"', "")
+    # Declare runtime dependencies. DSM splits install_dep_packages on
+    # COLONS, not spaces (spksrc convention: SPK_DEPENDS = "a:b:c", passed
+    # through verbatim by mk/spksrc.spk.mk). A space-separated value is read
+    # as ONE package name and the check can never be satisfied. Strip quotes,
+    # then normalize any whitespace/colon mix into a clean colon-separated list.
+    depends = ":".join(
+        t for t in re.split(r"[\s:]+", meta.get("SPK_DEPENDS", "").replace('"', "")) if t
+    )
     if depends:
         lines.append(f'install_dep_packages="{depends}"')
     lines.append(f'checksum="{package_md5}"')

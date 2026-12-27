@@ -218,11 +218,12 @@ wget -qO- http://127.0.0.1:8715/api/health
   versions). Rebuild with the current `tools/build_spk.py`, which embeds the
   non-root service user declaration, and upload the new file.
 - **"Please install the following package(s): python314 ffmpeg8"** even though
-  both are installed — older local builds hit this false negative because INFO
-  was written with CRLF line endings on Windows (the trailing `\r` corrupted
-  the last dependency token). Current builds write all SPK text files with LF,
-  so the dependency check works. If you hit it with an older `.spk`, rebuild
-  and re-upload. Confirm the runtimes exist with the SSH commands in section 1.
+  both are installed — older local builds emitted `install_dep_packages` with a
+  **space** separator, which DSM reads as a single (unresolvable) package name.
+  DSM splits the list on **colons** (the spksrc convention), so current builds
+  emit `install_dep_packages="python314:ffmpeg8"`. If you hit this with an older
+  `.spk`, rebuild and re-upload. Confirm the runtimes exist with the SSH commands
+  in section 1.
 - **"Invalid package" / checksum error** — the `.spk` was corrupted in
   transfer; re-copy it in binary mode.
 - **Service starts but port 8715 is closed** — check the log file above; most

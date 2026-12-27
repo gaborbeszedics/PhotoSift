@@ -32,7 +32,7 @@ def meta() -> dict[str, str]:
         "HOMEPAGE": "https://example.com/photosift",
         "ADMIN_PORT": "8715",
         "SERVICE_PORT": "8715",
-        "SPK_DEPENDS": '"python314 ffmpeg8"',
+        "SPK_DEPENDS": '"python314:ffmpeg8"',
         "CHANGELOG": "Initial release.",
     }
 
@@ -178,15 +178,28 @@ def test_info_contains_fields_and_matching_checksum(
     assert 'arch="noarch"' in info_text
     assert 'displayname="PhotoSift"' in info_text
     assert 'adminport="8715"' in info_text
-    # Runtime dependencies are declared exactly like spksrc does, so Package
-    # Center can resolve them. (The earlier false "missing dependency" block was
-    # a CRLF-in-INFO artifact, fixed by writing all text files with LF.)
-    assert 'install_dep_packages="python314 ffmpeg8"' in info_text
+    # Runtime dependencies are colon-separated (DSM's delimiter; spksrc passes
+    # SPK_DEPENDS through verbatim). A space-separated value would be read as a
+    # single package name and the precondition could never be satisfied.
+    assert 'install_dep_packages="python314:ffmpeg8"' in info_text
     # Quotes inside the description must be escaped.
     assert '\\"test\\"' in info_text
 
     expected_md5 = hashlib.md5(package_bytes).hexdigest()  # noqa: S324
     assert f'checksum="{expected_md5}"' in info_text
+
+
+def test_info_normalizes_space_separated_depends_to_colons(
+    tmp_path: Path, meta: dict[str, str], fake_inputs: dict[str, Path]
+) -> None:
+    """DSM splits install_dep_packages on colons; a space-separated SPK_DEPENDS
+    must still be emitted colon-separated so each package is checked separately."""
+    meta = dict(meta)
+    meta["SPK_DEPENDS"] = '"python314 ffmpeg8"'
+    out = _build(tmp_path, meta, fake_inputs)
+    with tarfile.open(out) as spk:
+        info_text = spk.extractfile("INFO").read().decode("utf-8")  # type: ignore[union-attr]
+    assert 'install_dep_packages="python314:ffmpeg8"' in info_text
 
 
 def test_package_tgz_payload_layout(

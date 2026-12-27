@@ -40,7 +40,7 @@ def test_makefile_exists() -> None:
     [
         ("SPK_NAME", "photosift"),
         ("SPK_VERS", "0.1.0"),
-        ("SPK_REV", "12"),
+        ("SPK_REV", "13"),
         ("SPK_ICON", "src/photosift.png"),
         ("PYTHON_PACKAGE", "python314"),
         ("STARTABLE", "yes"),
@@ -64,6 +64,10 @@ def test_makefile_depends_on_python_and_ffmpeg_spks(makefile_text: str) -> None:
     assert "python314" in depends
     # ffmpeg8 is the current SynoCommunity line (jellyfin/immich use it too).
     assert "ffmpeg8" in depends
+    # DSM splits install_dep_packages on colons, never spaces: the list must be
+    # colon-separated or every name collapses into one (unresolvable) package.
+    assert " " not in depends
+    assert ":" in depends
 
 
 def test_makefile_port_in_safe_range(makefile_text: str) -> None:
