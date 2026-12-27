@@ -33,6 +33,21 @@ def test_list_items_walks_tree(tmp_path: Path):
     assert by_name["b.mp4"].size_bytes == 20
 
 
+def test_eadir_folders_are_skipped(tmp_path: Path):
+    # Synology Photos stores generated thumbnails in @eaDir metadata folders;
+    # they must never appear as scanned media items.
+    (tmp_path / "a.jpg").write_bytes(b"x" * 10)
+    eadir = tmp_path / "@eaDir"
+    eadir.mkdir()
+    (eadir / "SYNOPHOTO_THUMB_a.JPG").write_bytes(b"thumb")
+    nested = tmp_path / "sub" / "@eaDir"
+    nested.mkdir(parents=True)
+    (nested / "SYNOPHOTO_THUMB_b.MP4").write_bytes(b"thumb")
+
+    items = LocalFolderSource(tmp_path).list_items()
+    assert [Path(item.path).name for item in items] == ["a.jpg"]
+
+
 def test_missing_folder_raises():
     with pytest.raises(MediaSourceError, match="folder not found"):
         LocalFolderSource("/nonexistent/path/xyz").list_items()

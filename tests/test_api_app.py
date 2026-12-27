@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from urllib.parse import quote
 
 import pytest
 
@@ -248,6 +249,16 @@ class TestItemsEndpoints:
     def test_item_detail_404(self, env):
         token = setup_admin(env.app)
         assert get(env.app, "/api/items/missing", token=token).status == 404
+
+    def test_item_detail_url_encoded_id(self, env):
+        # Local-folder mode uses absolute paths as item ids; the frontend
+        # percent-encodes them (%2F for slashes) and the router must decode.
+        token = setup_admin(env.app)
+        path_id = "/volume2/photo/Feltöltés/a.jpg"
+        seed_item(env.scan_store, path_id)
+        encoded = quote(path_id, safe="")
+        payload = json.loads(get(env.app, f"/api/items/{encoded}", token=token).body)
+        assert payload["item"]["item_id"] == path_id
 
 
 class TestReviewWorkflow:

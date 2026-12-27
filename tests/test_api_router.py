@@ -35,6 +35,15 @@ def test_path_param_does_not_match_slash():
     assert router.resolve("GET", "/api/items/a/b") is None
 
 
+def test_path_param_is_url_decoded():
+    router = Router()
+    router.add("GET", "/api/items/{item_id}", handler)
+    resolved = router.resolve("GET", "/api/items/%2Fvolume2%2Fphoto%2FFelt%C3%B6lt%C3%A9s%2Fa.jpg")
+    assert resolved is not None
+    _, params = resolved
+    assert params == {"item_id": "/volume2/photo/Feltöltés/a.jpg"}
+
+
 def test_method_mismatch_returns_none_but_path_exists():
     router = Router()
     router.add("GET", "/api/items", handler)

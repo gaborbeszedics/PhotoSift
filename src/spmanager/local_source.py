@@ -22,6 +22,10 @@ from .source import MediaSourceError
 _PHOTO_EXTENSIONS = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".gif", ".bmp", ".tiff"}
 _VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".avi", ".m4v", ".mts"}
 
+# Synology Photos stores generated thumbnails and metadata in hidden "@eaDir"
+# folders; those files are not user media and must never be scanned.
+_EADIR_NAME = "@eaDir"
+
 
 def classify_file(path: str) -> MediaType | None:
     """Return the media type for ``path`` based on its extension."""
@@ -50,9 +54,11 @@ class LocalFolderSource:
             raise MediaSourceError(f"folder not readable by this process: {self._root}")
         items: list[MediaItem] = []
         walk_errors: list[str] = []
-        for dirpath, _dirnames, filenames in os.walk(
+        for dirpath, dirnames, filenames in os.walk(
             self._root, onerror=lambda err: walk_errors.append(str(err))
         ):
+            # Prune Synology thumbnail metadata folders in place.
+            dirnames[:] = [d for d in dirnames if d != _EADIR_NAME]
             for name in filenames:
                 full = Path(dirpath) / name
                 media_type = classify_file(str(full))

@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from urllib.parse import unquote
 
 from .http import Request, Response
 
@@ -34,12 +35,17 @@ class Router:
         self._routes.append(Route(method.upper(), pattern, handler, compile_pattern(pattern)))
 
     def resolve(self, method: str, path: str) -> tuple[Handler, dict[str, str]] | None:
-        """Return ``(handler, path_params)`` or ``None`` when nothing matches."""
+        """Return ``(handler, path_params)`` or ``None`` when nothing matches.
+
+        Path parameters are URL-decoded so ids containing reserved characters
+        (e.g. absolute paths encoded as ``%2Fvolume2%2Fphoto%2Fa.jpg``) arrive
+        at handlers in their original form.
+        """
         wanted = method.upper()
         for route in self._routes:
             match = route.regex.match(path)
             if match is not None and route.method == wanted:
-                return route.handler, dict(match.groupdict())
+                return route.handler, {k: unquote(v) for k, v in match.groupdict().items()}
         return None
 
     def path_exists(self, path: str) -> bool:
