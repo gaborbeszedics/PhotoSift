@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import logging
+import subprocess
+import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -247,6 +249,8 @@ class App:
         add("POST", "/api/auth/setup", self._auth_setup)
         add("POST", "/api/auth/login", self._auth_login)
         add("GET", "/api/items/{item_id}/thumbnail", self._get_thumbnail)
+        add("GET", "/api/items/{item_id}/file", self._get_file)
+        add("GET", "/api/items/{item_id}/compress-estimate", self._get_compress_estimate)
         add("POST", "/api/auth/logout", self._auth_logout)
         add("GET", "/api/auth/me", self._auth_me)
         add("GET", "/api/items", self._list_items)
@@ -415,6 +419,105 @@ class App:
         if frame is None:
             raise ApiError(422, "could not extract a preview frame")
         return Response.bytes(frame, content_type="image/jpeg")
+
+    #: Extension → MIME type for media files served via ``/file``.
+    _MEDIA_MIME: dict[str, str] = {
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".gif": "image/gif",
+        ".webp": "image/webp",
+        ".bmp": "image/bmp",
+        ".tiff": "image/tiff",
+        ".tif": "image/tiff",
+        ".mp4": "video/mp4",
+        ".mov": "video/quicktime",
+        ".avi": "video/x-msvideo",
+        ".mkv": "video/x-matroska",
+        ".webm": "video/webm",
+        ".m4v": "video/x-m4v",
+    }
+
+    def _get_file(self, request: Request, params: dict[str, str]) -> Response:
+        """Serve the original media file for full-screen viewing.
+
+        The token may arrive via query string because ``<img>`` and ``<video>``
+        tags cannot carry Authorization headers.
+        """
+        path_str = self._scan_store.get_item_path(params["item_id"])
+        if path_str is None:
+            raise ApiError(404, "item not found")
+        file_path = Path(path_str)
+        if not file_path.is_file():
+            raise ApiError(404, "file no longer exists on disk")
+        ext = file_path.suffix.lower()
+        content_type = self._MEDIA_MIME.get(ext, "application/octet-stream")
+        try:
+            data = file_path.read_bytes()
+        except OSError as exc:
+            raise ApiError(500, f"could not read file: {exc}") from exc
+        return Response.bytes(data, content_type=content_type)
+
+    def _get_compress_estimate(self, request: Request, params: dict[str, str]) -> Response:
+        """Estimate WebP compression for an image item.
+
+        Returns JSON with current size/format and estimated WebP size/ratio.
+        Uses FFmpeg to perform an actual conversion and measure the result.
+        Only works for image files; videos return 422.
+        """
+        path_str = self._scan_store.get_item_path(params["item_id"])
+        if path_str is None:
+            raise ApiError(404, "item not found")
+        file_path = Path(path_str)
+        if not file_path.is_file():
+            raise ApiError(404, "file no longer exists on disk")
+
+        ext = file_path.suffix.lower()
+        image_exts = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".tif", ".gif"}
+        if ext not in image_exts:
+            raise ApiError(422, "compression estimate only available for images")
+
+        current_size = file_path.stat().st_size
+        current_format = ext.lstrip(".").upper()
+
+        # Use FFmpeg to convert to WebP and measure output size.
+        if self._thumbnail_runner is None:
+            raise ApiError(503, "compression estimate unavailable (no FFmpeg runner)")
+
+        with tempfile.NamedTemporaryFile(suffix=".webp", delete=False) as tmp:
+            tmp_path = tmp.name
+
+        try:
+            cmd = [
+                self._ffmpeg_bin,
+                "-y",
+                "-i",
+                str(file_path),
+                "-vcodec",
+                "libwebp",
+                "-quality",
+                "80",
+                tmp_path,
+            ]
+            result = subprocess.run(cmd, capture_output=True, timeout=30)
+            if result.returncode != 0:
+                raise ApiError(422, "FFmpeg could not convert to WebP")
+
+            estimated_size = Path(tmp_path).stat().st_size
+            ratio = 1 - (estimated_size / current_size) if current_size > 0 else 0
+
+            return Response.json(
+                {
+                    "current_format": current_format,
+                    "current_size": current_size,
+                    "estimated_format": "WEBP",
+                    "estimated_size": estimated_size,
+                    "compression_ratio": round(ratio, 3),
+                    "savings_bytes": current_size - estimated_size,
+                }
+            )
+        finally:
+            Path(tmp_path).unlink(missing_ok=True)
 
     def _set_review(self, request: Request, params: dict[str, str]) -> Response:
         item_id = params["item_id"]

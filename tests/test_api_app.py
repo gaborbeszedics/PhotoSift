@@ -16,6 +16,7 @@ from spmanager.api.app import MASKED, App
 from spmanager.api.auth import AuthStore
 from spmanager.api.http import Request, Response
 from spmanager.api.settings import SettingsStore
+from spmanager.models import MediaType
 from spmanager.scanner import ScanReport
 from spmanager.storage import ScanStore
 from tests.conftest import make_item
@@ -325,6 +326,107 @@ class TestThumbnailEndpoint:
         seed_item(env.scan_store, "a")
         app = self._app_with_runner(env, self.FakeRunner(data=self.JPEG_MAGIC))
         assert get(app, "/api/items/a/thumbnail").status == 401
+
+
+class TestFileEndpoint:
+    """GET /api/items/{id}/file — serve original media for full-screen viewing."""
+
+    def _seed_with_file(self, env, item_id: str, filename: str, content: bytes) -> Path:
+        """Seed an item and create a real file on disk at its path."""
+        item = make_item(item_id)
+        # Override the path to point to a temp file we control.
+        file_path = env.scan_store._db_path.parent / filename
+        file_path.write_bytes(content)
+        env.scan_store.upsert_item(
+            item.item_id,
+            str(file_path),
+            item.media_type,
+            item.size_bytes,
+            item.modified_at,
+            width=item.width,
+            height=item.height,
+            duration_seconds=item.duration_seconds,
+        )
+        return file_path
+
+    def test_file_returns_image_bytes(self, env):
+        token = setup_admin(env.app)
+        self._seed_with_file(env, "a", "test.jpg", b"\xff\xd8\xff\xe0" + b"x" * 100)
+        response = get(env.app, "/api/items/a/file", token=token)
+        assert response.status == 200
+        assert response.headers["Content-Type"] == "image/jpeg"
+        assert response.body.startswith(b"\xff\xd8")
+
+    def test_file_returns_video_bytes(self, env):
+        token = setup_admin(env.app)
+        self._seed_with_file(env, "v", "clip.mp4", b"\x00\x00\x00\x18ftypmp42")
+        response = get(env.app, "/api/items/v/file", token=token)
+        assert response.status == 200
+        assert response.headers["Content-Type"] == "video/mp4"
+
+    def test_file_unknown_item_404(self, env):
+        token = setup_admin(env.app)
+        assert get(env.app, "/api/items/missing/file", token=token).status == 404
+
+    def test_file_missing_on_disk_404(self, env):
+        token = setup_admin(env.app)
+        # Seed item but don't create the file.
+        seed_item(env.scan_store, "a")
+        assert get(env.app, "/api/items/a/file", token=token).status == 404
+
+    def test_file_accepts_query_token(self, env):
+        token = setup_admin(env.app)
+        self._seed_with_file(env, "a", "test.png", b"\x89PNG" + b"x" * 50)
+        response = get(env.app, f"/api/items/a/file?token={token}")
+        assert response.status == 200
+
+    def test_file_requires_auth(self, env):
+        self._seed_with_file(env, "a", "test.jpg", b"\xff\xd8")
+        assert get(env.app, "/api/items/a/file").status == 401
+
+
+class TestCompressEstimateEndpoint:
+    """GET /api/items/{id}/compress-estimate — WebP compression preview."""
+
+    def _app_with_runner(self, env, runner):
+        from spmanager.api.app import App
+
+        return App(
+            scan_store=env.scan_store,
+            auth_store=env.auth_store,
+            settings_store=env.settings_store,
+            scanner_factory=lambda: FakeScanner(),
+            thumbnail_runner=runner,
+        )
+
+    def test_video_returns_422(self, env):
+        token = setup_admin(env.app)
+        item = make_item("v", media_type=MediaType.VIDEO)
+        # Create a .mp4 file.
+        file_path = env.scan_store._db_path.parent / "clip.mp4"
+        file_path.write_bytes(b"\x00\x00\x00\x18ftypmp42")
+        env.scan_store.upsert_item(
+            item.item_id, str(file_path), MediaType.VIDEO, item.size_bytes, item.modified_at
+        )
+        app = self._app_with_runner(env, SimpleNamespace(run_bytes=lambda args: (0, b"", b"")))
+        response = get(app, "/api/items/v/compress-estimate", token=token)
+        assert response.status == 422
+
+    def test_unknown_item_404(self, env):
+        token = setup_admin(env.app)
+        app = self._app_with_runner(env, SimpleNamespace(run_bytes=lambda args: (0, b"", b"")))
+        assert get(app, "/api/items/missing/compress-estimate", token=token).status == 404
+
+    def test_without_runner_503(self, env):
+        token = setup_admin(env.app)
+        item = make_item("a")
+        file_path = env.scan_store._db_path.parent / "test.jpg"
+        file_path.write_bytes(b"\xff\xd8\xff\xe0" + b"x" * 100)
+        env.scan_store.upsert_item(
+            item.item_id, str(file_path), MediaType.PHOTO, item.size_bytes, item.modified_at
+        )
+        # env.app has no thumbnail_runner.
+        assert get(env.app, "/api/items/a/compress-estimate", token=token).status == 503
 
 
 class TestReviewWorkflow:

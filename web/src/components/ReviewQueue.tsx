@@ -18,11 +18,13 @@ import {
 } from "@mui/material";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import MovieIcon from "@mui/icons-material/Movie";
+import VisibilityIcon from "@mui/icons-material/Visibility";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ApiClient } from "../api/client";
 import type { ItemRow } from "../api/types";
 import { useI18n } from "../i18n";
+import MediaViewer from "./MediaViewer";
 
 interface ReviewQueueProps {
   client: ApiClient;
@@ -47,6 +49,7 @@ export default function ReviewQueue({ client, onOpenItem }: ReviewQueueProps) {
   const [items, setItems] = useState<ItemRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ItemRow | null>(null);
+  const [viewingItem, setViewingItem] = useState<ItemRow | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   // Per-category pagination state lives in refs so loadMore stays stable and
   // never re-fetches a page it already consumed (infinite request loop).
@@ -193,6 +196,16 @@ export default function ReviewQueue({ client, onOpenItem }: ReviewQueueProps) {
                     </Typography>
                     <IconButton
                       size="small"
+                      aria-label={t("viewMedia")}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setViewingItem(item);
+                      }}
+                    >
+                      <VisibilityIcon fontSize="small" />
+                    </IconButton>
+                    <IconButton
+                      size="small"
                       aria-label={t("deleteItem")}
                       onClick={() => setDeleteTarget(item)}
                       sx={{ color: "error.main" }}
@@ -225,6 +238,13 @@ export default function ReviewQueue({ client, onOpenItem }: ReviewQueueProps) {
           {t("reviewQueueEnd")}
         </Typography>
       )}
+
+      <MediaViewer
+        client={client}
+        item={viewingItem}
+        open={viewingItem !== null}
+        onClose={() => setViewingItem(null)}
+      />
 
       <Dialog open={deleteTarget !== null} onClose={() => setDeleteTarget(null)}>
         <DialogTitle>{t("deleteItem")}</DialogTitle>

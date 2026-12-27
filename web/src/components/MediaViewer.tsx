@@ -1,0 +1,197 @@
+import {
+  Box,
+  Chip,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  IconButton,
+  LinearProgress,
+  Paper,
+  Typography,
+} from "@mui/material";
+import CloseIcon from "@mui/icons-material/Close";
+import { useEffect, useState } from "react";
+
+import type { ApiClient } from "../api/client";
+import type { ItemRow } from "../api/types";
+import { formatBytes } from "../format";
+import { useI18n } from "../i18n";
+
+interface MediaViewerProps {
+  client: ApiClient;
+  item: ItemRow | null;
+  open: boolean;
+  onClose: () => void;
+}
+
+interface CompressInfo {
+  current_format: string;
+  current_size: number;
+  estimated_format: string;
+  estimated_size: number;
+  compression_ratio: number;
+  savings_bytes: number;
+}
+
+/**
+ * Full-screen media viewer dialog: displays images or plays videos,
+ * with an optional WebP compression estimate panel for images.
+ */
+export default function MediaViewer({ client, item, open, onClose }: MediaViewerProps) {
+  const { t } = useI18n();
+  const [compressInfo, setCompressInfo] = useState<CompressInfo | null>(null);
+  const [loadingCompress, setLoadingCompress] = useState(false);
+
+  const isVideo = item?.media_type === "video";
+  const isImage = !isVideo;
+
+  // Load compression estimate when an image is opened.
+  useEffect(() => {
+    if (!open || !item || isVideo) {
+      setCompressInfo(null);
+      return;
+    }
+    setLoadingCompress(true);
+    client
+      .compressEstimate(item.item_id)
+      .then(setCompressInfo)
+      .catch(() => setCompressInfo(null))
+      .finally(() => setLoadingCompress(false));
+  }, [open, item, isVideo, client]);
+
+  if (!item) return null;
+
+  const fileUrl = client.fileUrl(item.item_id);
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      maxWidth="lg"
+      fullWidth
+      fullScreen
+      sx={{ "& .MuiDialog-paper": { bgcolor: "black", m: 0 } }}
+    >
+      <DialogTitle
+        sx={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          bgcolor: "rgba(0,0,0,0.7)",
+          color: "white",
+          py: 1,
+        }}
+      >
+        <Typography variant="subtitle2" noWrap sx={{ maxWidth: "70%" }}>
+          {item.path}
+        </Typography>
+        <Box sx={{ display: "flex", gap: 1, alignItems: "center" }}>
+          <Chip
+            size="small"
+            label={formatBytes(item.size_bytes)}
+            sx={{ bgcolor: "rgba(255,255,255,0.2)", color: "white" }}
+          />
+          <IconButton onClick={onClose} sx={{ color: "white" }}>
+            <CloseIcon />
+          </IconButton>
+        </Box>
+      </DialogTitle>
+
+      <DialogContent
+        sx={{
+          p: 0,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          bgcolor: "black",
+          minHeight: 0,
+        }}
+      >
+        {isVideo ? (
+          <video
+            src={fileUrl}
+            controls
+            autoPlay
+            style={{
+              maxWidth: "100%",
+              maxHeight: "calc(100vh - 120px)",
+              outline: "none",
+            }}
+          >
+            {t("videoNotSupported")}
+          </video>
+        ) : (
+          <img
+            src={fileUrl}
+            alt={item.path}
+            style={{
+              maxWidth: "100%",
+              maxHeight: "calc(100vh - 120px)",
+              objectFit: "contain",
+            }}
+          />
+        )}
+
+        {/* Compression estimate panel for images */}
+        {isImage && (
+          <Paper
+            sx={{
+              mt: 1,
+              mx: 2,
+              mb: 2,
+              p: 1.5,
+              bgcolor: "rgba(255,255,255,0.9)",
+              width: "100%",
+              maxWidth: 500,
+            }}
+          >
+            <Typography variant="subtitle2" gutterBottom>
+              {t("compressionEstimate")}
+            </Typography>
+            {loadingCompress ? (
+              <LinearProgress />
+            ) : compressInfo ? (
+              <Box sx={{ display: "flex", gap: 2, flexWrap: "wrap", alignItems: "center" }}>
+                <Box>
+                  <Typography variant="caption" color="text.secondary">
+                    {t("currentFormat")}
+                  </Typography>
+                  <Typography variant="body2" fontWeight={600}>
+                    {compressInfo.current_format} · {formatBytes(compressInfo.current_size)}
+                  </Typography>
+                </Box>
+                <Box>
+                  <Typography variant="caption" color="text.secondary">
+                    {t("estimatedFormat")}
+                  </Typography>
+                  <Typography variant="body2" fontWeight={600}>
+                    {compressInfo.estimated_format} · {formatBytes(compressInfo.estimated_size)}
+                  </Typography>
+                </Box>
+                <Box>
+                  <Typography variant="caption" color="text.secondary">
+                    {t("compressionRatio")}
+                  </Typography>
+                  <Typography
+                    variant="body2"
+                    fontWeight={600}
+                    color={compressInfo.compression_ratio > 0 ? "success.main" : "error.main"}
+                  >
+                    {compressInfo.compression_ratio > 0 ? "-" : "+"}
+                    {Math.abs(compressInfo.compression_ratio * 100).toFixed(1)}% (
+                    {formatBytes(Math.abs(compressInfo.savings_bytes))})
+                  </Typography>
+                </Box>
+              </Box>
+            ) : (
+              <Typography variant="body2" color="text.secondary">
+                {t("compressionUnavailable")}
+              </Typography>
+            )}
+          </Paper>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

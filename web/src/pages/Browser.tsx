@@ -16,6 +16,7 @@ import {
 } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
+import VisibilityIcon from "@mui/icons-material/Visibility";
 import { useCallback, useEffect, useState } from "react";
 
 import type { ApiClient } from "../api/client";
@@ -29,6 +30,7 @@ import {
   reviewStatusLabel,
 } from "../format";
 import { useI18n } from "../i18n";
+import MediaViewer from "../components/MediaViewer";
 
 interface BrowserProps {
   client: ApiClient;
@@ -46,6 +48,7 @@ export default function Browser({ client, onOpenItem }: BrowserProps) {
   const [reviewStatus, setReviewStatus] = useState("");
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [viewingItem, setViewingItem] = useState<ItemRow | null>(null);
 
   const load = useCallback(() => {
     client
@@ -129,12 +132,13 @@ export default function Browser({ client, onOpenItem }: BrowserProps) {
               <TableCell align="right">{t("columnScore")}</TableCell>
               <TableCell>{t("columnCategory")}</TableCell>
               <TableCell>{t("columnReview")}</TableCell>
+              <TableCell align="center" sx={{ width: 48 }} />
             </TableRow>
           </TableHead>
           <TableBody>
             {items.length === 0 && (
               <TableRow>
-                <TableCell colSpan={6}>
+                <TableCell colSpan={7}>
                   <Typography color="text.secondary">{t("noItems")}</Typography>
                 </TableCell>
               </TableRow>
@@ -170,11 +174,30 @@ export default function Browser({ client, onOpenItem }: BrowserProps) {
                   />
                 </TableCell>
                 <TableCell>{reviewStatusLabel(t, item.review_status)}</TableCell>
+                <TableCell align="center">
+                  <IconButton
+                    size="small"
+                    aria-label={t("viewMedia")}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setViewingItem(item);
+                    }}
+                  >
+                    <VisibilityIcon fontSize="small" />
+                  </IconButton>
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </Paper>
+
+      <MediaViewer
+        client={client}
+        item={viewingItem}
+        open={viewingItem !== null}
+        onClose={() => setViewingItem(null)}
+      />
 
       <Box sx={{ display: "flex", alignItems: "center", gap: 1, justifyContent: "flex-end" }}>
         <Typography variant="body2" color="text.secondary">

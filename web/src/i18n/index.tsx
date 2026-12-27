@@ -49,6 +49,15 @@ export const en = {
     "Deleting media from the NAS is not implemented yet — PhotoSift never modifies your files. Use File Station to remove items manually for now.",
   close: "Close",
 
+  // Media viewer
+  viewMedia: "View media",
+  videoNotSupported: "Your browser does not support video playback.",
+  compressionEstimate: "WebP compression estimate",
+  currentFormat: "Current",
+  estimatedFormat: "Estimated WebP",
+  compressionRatio: "Savings",
+  compressionUnavailable: "Compression estimate unavailable for this file.",
+
   // Browser
   search: "Search path…",
   allCategories: "All categories",
@@ -185,6 +194,15 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   deleteNotImplemented:
     "A média törlése a NAS-ról még nincs megvalósítva — a PhotoSift soha nem módosítja a fájljaidat. Egyelőre manuálisan a File Stationból törölheted az elemeket.",
   close: "Bezárás",
+
+  // Media viewer
+  viewMedia: "Média megtekintése",
+  videoNotSupported: "A böngésződ nem támogatja a videolejátszást.",
+  compressionEstimate: "WebP tömörítés becslés",
+  currentFormat: "Jelenlegi",
+  estimatedFormat: "Becsült WebP",
+  compressionRatio: "Megtakarítás",
+  compressionUnavailable: "A tömörítés becslése nem érhető el ennél a fájlnál.",
 
   // Browser
   search: "Keresés útvonalra…",

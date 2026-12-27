@@ -116,6 +116,32 @@ export class ApiClient {
     return `${this.baseUrl}/api/items/${encodeURIComponent(itemId)}/thumbnail?${qs}`;
   }
 
+  /**
+   * URL for the original media file (full-screen viewing). Token rides in
+   * the query string because <img>/<video> tags cannot send auth headers.
+   */
+  fileUrl(itemId: string): string {
+    const qs = this.token ? `&token=${encodeURIComponent(this.token)}` : "";
+    return `${this.baseUrl}/api/items/${encodeURIComponent(itemId)}/file?${qs}`;
+  }
+
+  /** Estimate WebP compression for an image item. */
+  compressEstimate(
+    itemId: string
+  ): Promise<{
+    current_format: string;
+    current_size: number;
+    estimated_format: string;
+    estimated_size: number;
+    compression_ratio: number;
+    savings_bytes: number;
+  }> {
+    return this.request(
+      "GET",
+      `/api/items/${encodeURIComponent(itemId)}/compress-estimate`
+    );
+  }
+
   setReview(itemId: string, status: ReviewStatus): Promise<{ ok: boolean }> {
     return this.request("PUT", `/api/items/${encodeURIComponent(itemId)}/review`, {
       status,
