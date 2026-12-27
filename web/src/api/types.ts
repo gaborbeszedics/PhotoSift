@@ -63,10 +63,20 @@ export interface ScanReport {
 
 export type ScanState = "idle" | "running" | "done" | "error";
 
+export interface ScanProgress {
+  processed: number;
+  total: number;
+  remaining: number;
+  stage: string | null;
+  current_path: string | null;
+  eta_seconds: number | null;
+}
+
 export interface ScanStatus {
   state: ScanState;
   last_report: ScanReport | null;
   error: string | null;
+  progress: ScanProgress | null;
 }
 
 export interface StatsResponse {

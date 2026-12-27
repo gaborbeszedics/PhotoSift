@@ -35,6 +35,8 @@ export const en = {
   scanRunning: "Running…",
   scanDone: "Last scan finished",
   scanError: "Scan failed",
+  scanProgress: "Progress",
+  scanEta: "ETA",
   lastReport: "Last report",
   exportCsv: "Export CSV",
 
@@ -137,6 +139,8 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   scanRunning: "Folyamat…",
   scanDone: "Az utolsó vizsgálat befejeződött",
   scanError: "A vizsgálat sikertelen",
+  scanProgress: "Haladás",
+  scanEta: "Becsült hátralévő idő",
   lastReport: "Legutóbbi jelentés",
   exportCsv: "CSV export",
 

@@ -29,7 +29,7 @@ class FakeScanner:
         self._fail = fail
         self.progressed: list[str] = []
 
-    def scan(self, progress=None):
+    def scan(self, progress=None, on_event=None):
         for item_id in ("a", "b"):
             if self._delay:
                 time.sleep(self._delay)
@@ -52,7 +52,7 @@ class BlockingScanner:
         self.release = threading.Event()
         self.started = threading.Event()
 
-    def scan(self, progress=None):
+    def scan(self, progress=None, on_event=None):
         self.started.set()
         self.release.wait(timeout=5)
         if progress is not None:
@@ -685,3 +685,48 @@ class TestScanServiceEvents:
         deadline = time.time() + 5
         while service.status()["state"] == "running" and time.time() < deadline:
             time.sleep(0.05)
+
+    def test_progress_state_tracked_and_exposed(self):
+        from spmanager.api.app import ScanService
+        from spmanager.scanner import ScanEvent, ScanReport
+
+        class EventingScanner:
+            def scan(self, progress=None, on_event=None):
+                if on_event is not None:
+                    on_event(ScanEvent(type="scan_start", processed=0, remaining=2, total=3))
+                    on_event(
+                        ScanEvent(
+                            type="stage",
+                            stage="vision",
+                            item_id="a",
+                            path="/p/a.jpg",
+                            processed=0,
+                            remaining=2,
+                            total=3,
+                        )
+                    )
+                    on_event(
+                        ScanEvent(
+                            type="item_done",
+                            item_id="a",
+                            path="/p/a.jpg",
+                            processed=1,
+                            remaining=1,
+                            total=3,
+                            eta_seconds=42.0,
+                        )
+                    )
+                return ScanReport(total_items=3, new_items=1)
+
+        service = ScanService(EventingScanner)
+        assert service.start() is True
+        deadline = time.time() + 5
+        while service.status()["state"] == "running" and time.time() < deadline:
+            time.sleep(0.05)
+        status = service.status()
+        progress = status["progress"]
+        assert progress is not None
+        assert progress["processed"] == 1
+        assert progress["remaining"] == 1
+        assert progress["total"] == 3
+        assert progress["eta_seconds"] == 42.0

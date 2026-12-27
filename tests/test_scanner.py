@@ -313,3 +313,57 @@ class TestSemanticIntegration:
         scanner.scan()
         row = store.get_item_score("a")
         assert "semantic" not in json.loads(row["details_json"])
+
+
+class TestScanEvents:
+    """Phase 1 progress events: scan_start, stage, item_done with ETA."""
+
+    def test_scan_start_emitted_with_totals(self, media_source, store):
+        media_source.set_items([make_item("a"), make_item("b")])
+        scanner = IncrementalScanner(media_source, store)
+        events = []
+        scanner.scan(on_event=events.append)
+        starts = [e for e in events if e.type == "scan_start"]
+        assert len(starts) == 1
+        assert starts[0].total == 2
+        assert starts[0].remaining == 2
+        assert starts[0].processed == 0
+
+    def test_scan_start_reports_only_pending(self, media_source, store):
+        media_source.set_items([make_item("a")])
+        scanner = IncrementalScanner(media_source, store)
+        scanner.scan()  # first scan: everything analyzed
+        events = []
+        media_source.set_items([make_item("a"), make_item("b")])
+        scanner.scan(on_event=events.append)
+        start = next(e for e in events if e.type == "scan_start")
+        assert start.total == 2
+        assert start.remaining == 1  # only the new item is pending
+
+    def test_stage_events_emitted_in_order(self, media_source, store):
+        media_source.set_items([make_item("a")])
+        runner = FrameAwareRunner()
+        client = FakeVisionClient(TestSemanticIntegration.GOOD_ANALYSIS)
+        analyzer = VisionAnalyzer(client)
+        scanner = IncrementalScanner(media_source, store, probe_runner=runner, analyzer=analyzer)
+        events = []
+        scanner.scan(on_event=events.append)
+        stages = [e.stage for e in events if e.type == "stage"]
+        assert stages == ["probe", "checks", "frame", "vision", "scoring"]
+
+    def test_item_done_carries_counts_and_eta(self, media_source, store):
+        media_source.set_items([make_item("a"), make_item("b")])
+        scanner = IncrementalScanner(media_source, store)
+        events = []
+        scanner.scan(on_event=events.append)
+        done = [e for e in events if e.type == "item_done"]
+        assert len(done) == 2
+        assert [(e.processed, e.remaining) for e in done] == [(1, 1), (2, 0)]
+        assert all(e.eta_seconds is not None and e.eta_seconds >= 0 for e in done)
+
+    def test_no_events_without_callback(self, media_source, store):
+        # Backward compatibility: scan() without on_event still works.
+        media_source.set_items([make_item("a")])
+        scanner = IncrementalScanner(media_source, store)
+        report = scanner.scan()
+        assert report.analyzed_item_ids == ["a"]

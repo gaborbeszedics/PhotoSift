@@ -4,6 +4,7 @@ import {
   Button,
   Chip,
   Grid,
+  LinearProgress,
   Paper,
   Typography,
 } from "@mui/material";
@@ -20,6 +21,27 @@ interface DashboardProps {
 }
 
 const POLL_INTERVAL_MS = 2000;
+
+function stageLabel(stage: string): string {
+  const labels: Record<string, string> = {
+    probe: "FFprobe",
+    checks: "Checks",
+    frame: "Frame",
+    vision: "Vision AI",
+    scoring: "Scoring",
+  };
+  return labels[stage] ?? stage;
+}
+
+function formatDuration(seconds: number): string {
+  const total = Math.round(seconds);
+  if (total < 60) return `${total}s`;
+  const minutes = Math.floor(total / 60);
+  const rest = total % 60;
+  if (minutes < 60) return rest > 0 ? `${minutes}m ${rest}s` : `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours}h ${minutes % 60}m`;
+}
 
 export default function Dashboard({ client }: DashboardProps) {
   const { t } = useI18n();
@@ -155,6 +177,40 @@ export default function Dashboard({ client }: DashboardProps) {
           <Alert severity="error" sx={{ mt: 2 }}>
             {scan.error}
           </Alert>
+        )}
+        {scan.state === "running" && scan.progress && (
+          <Box sx={{ mt: 2 }}>
+            <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 0.5 }}>
+              <Typography variant="body2">
+                {t("scanProgress")}: {scan.progress.processed}/{scan.progress.total}
+              </Typography>
+              {scan.progress.stage && (
+                <Chip size="small" label={stageLabel(scan.progress.stage)} color="info" />
+              )}
+              {scan.progress.eta_seconds !== null && (
+                <Typography variant="body2" color="text.secondary">
+                  {t("scanEta")}: ~{formatDuration(scan.progress.eta_seconds)}
+                </Typography>
+              )}
+            </Box>
+            <LinearProgress
+              variant="determinate"
+              value={
+                scan.progress.total > 0
+                  ? (scan.progress.processed / scan.progress.total) * 100
+                  : 0
+              }
+            />
+            {scan.progress.current_path && (
+              <Typography
+                variant="caption"
+                color="text.secondary"
+                sx={{ display: "block", mt: 0.5, wordBreak: "break-all" }}
+              >
+                {scan.progress.current_path}
+              </Typography>
+            )}
+          </Box>
         )}
         {report && (
           <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>

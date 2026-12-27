@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -38,6 +39,33 @@ class ScanReport:
     removed_items: int = 0
     duplicate_groups: int = 0
     analyzed_item_ids: list[str] = field(default_factory=list)
+
+
+#: Analysis stages emitted per item, in order.
+STAGE_PROBE = "probe"
+STAGE_CHECKS = "checks"
+STAGE_FRAME = "frame"
+STAGE_VISION = "vision"
+STAGE_SCORING = "scoring"
+
+
+@dataclass(frozen=True)
+class ScanEvent:
+    """Progress event emitted during a scan cycle.
+
+    ``type`` is one of ``scan_start``, ``stage``, or ``item_done``. Stage and
+    item events carry the current ``processed``/``remaining`` counts so the
+    API layer can compute progress and ETA without extra bookkeeping.
+    """
+
+    type: str
+    stage: str | None = None
+    item_id: str | None = None
+    path: str | None = None
+    processed: int = 0
+    remaining: int = 0
+    total: int = 0
+    eta_seconds: float | None = None
 
 
 class IncrementalScanner:
@@ -72,17 +100,27 @@ class IncrementalScanner:
         self._analyzer = analyzer
         self._scoring_config = scoring_config or ScoringConfig()
 
-    def scan(self, progress: Callable[[MediaItem], None] | None = None) -> ScanReport:
+    def scan(
+        self,
+        progress: Callable[[MediaItem], None] | None = None,
+        on_event: Callable[[ScanEvent], None] | None = None,
+    ) -> ScanReport:
         """Run one scan cycle.
 
         ``progress`` is called after each analyzed item (used by the API layer
-        to stream live scan progress over SSE).
+        to stream live scan progress over SSE). ``on_event`` receives richer
+        :class:`ScanEvent` updates: a ``scan_start`` event with totals once the
+        pending list is known, per-item ``stage`` events during analysis, and
+        an ``item_done`` event carrying processed/remaining counts and an ETA.
         """
         report = ScanReport()
         items = self._source.list_items()
         report.total_items = len(items)
         seen_ids: set[str] = set()
 
+        # Pass 1: fingerprint check only, so the pending list (and therefore
+        # progress totals) is known before any analysis starts.
+        pending: list[MediaItem] = []
         for item in items:
             seen_ids.add(item.item_id)
             # Check existence BEFORE upsert: upsert returns True for both
@@ -106,9 +144,49 @@ class IncrementalScanner:
                 report.changed_items += 1
             else:
                 report.new_items += 1
-            self._analyze(item, report)
+            pending.append(item)
+
+        if on_event is not None:
+            on_event(
+                ScanEvent(type="scan_start", processed=0, remaining=len(pending), total=len(items))
+            )
+
+        # Pass 2: analyze pending items, emitting stage + progress events.
+        started = time.monotonic()
+        for index, item in enumerate(pending):
+            if on_event is not None:
+                elapsed = time.monotonic() - started
+                per_item = elapsed / (index or 1)
+                on_event(
+                    ScanEvent(
+                        type="stage",
+                        stage=STAGE_PROBE,
+                        item_id=item.item_id,
+                        path=item.path,
+                        processed=index,
+                        remaining=len(pending) - index,
+                        total=len(items),
+                        eta_seconds=per_item * (len(pending) - index),
+                    )
+                )
+            self._analyze(item, report, on_event=on_event, index=index, pending=pending)
             if progress is not None:
                 progress(item)
+            if on_event is not None:
+                elapsed = time.monotonic() - started
+                per_item = elapsed / (index + 1)
+                remaining = len(pending) - index - 1
+                on_event(
+                    ScanEvent(
+                        type="item_done",
+                        item_id=item.item_id,
+                        path=item.path,
+                        processed=index + 1,
+                        remaining=remaining,
+                        total=len(items),
+                        eta_seconds=per_item * remaining,
+                    )
+                )
 
         report.removed_items = len(self._store.mark_missing(seen_ids))
         report.duplicate_groups = self._cluster_duplicates()
@@ -124,11 +202,34 @@ class IncrementalScanner:
         )
         return report
 
-    def _analyze(self, item: MediaItem, report: ScanReport) -> None:
+    def _analyze(
+        self,
+        item: MediaItem,
+        report: ScanReport,
+        *,
+        on_event: Callable[[ScanEvent], None] | None = None,
+        index: int = 0,
+        pending: list[MediaItem] | None = None,
+    ) -> None:
         duration = item.duration_seconds
         width = item.width
         height = item.height
         probe_ok: bool | None = None
+
+        def emit(stage: str) -> None:
+            if on_event is None:
+                return
+            remaining = (len(pending) - index - 1) if pending is not None else 0
+            on_event(
+                ScanEvent(
+                    type="stage",
+                    stage=stage,
+                    item_id=item.item_id,
+                    path=item.path,
+                    processed=index,
+                    remaining=remaining,
+                )
+            )
 
         if self._probe_runner is not None:
             probe = probe_media(item.path, self._probe_runner, self._ffprobe_bin)
@@ -138,6 +239,7 @@ class IncrementalScanner:
             height = probe.height if probe.height is not None else height
             self._compute_dhash(item, probe_ok)
 
+        emit(STAGE_CHECKS)
         results = run_technical_checks(
             item.media_type,
             duration_seconds=duration,
@@ -155,7 +257,12 @@ class IncrementalScanner:
                 json.dumps(result.details, sort_keys=True),
             )
 
+        if self._analyzer is not None and self._probe_runner is not None:
+            emit(STAGE_FRAME)
         semantic = self._semantic_analysis(item)
+        if self._analyzer is not None and self._probe_runner is not None:
+            emit(STAGE_VISION)
+        emit(STAGE_SCORING)
         score = score_item(results, semantic, self._scoring_config)
         self._store.save_item_score(
             item.item_id,

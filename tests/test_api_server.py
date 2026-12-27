@@ -22,7 +22,7 @@ from tests.conftest import make_item
 
 
 class TinyScanner:
-    def scan(self, progress=None):
+    def scan(self, progress=None, on_event=None):
         item = make_item("a")
         if progress is not None:
             progress(item)
@@ -111,7 +111,7 @@ class GatedScanner:
         self.release = threading.Event()
         self.started = threading.Event()
 
-    def scan(self, progress=None):
+    def scan(self, progress=None, on_event=None):
         self.started.set()
         self.release.wait(timeout=5)
         if progress is not None:

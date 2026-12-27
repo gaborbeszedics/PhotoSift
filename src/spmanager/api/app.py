@@ -19,7 +19,7 @@ from ..dsm.client import DsmClient, DsmCredentials
 from ..dsm.photos import SynologyPhotosSource
 from ..local_source import LocalFolderSource
 from ..models import MediaItem
-from ..scanner import ScanReport
+from ..scanner import ScanEvent, ScanReport
 from ..storage import REVIEW_STATUSES, ScanStore
 from ..vision.client import VisionClient, VisionConfig
 from .auth import AuthStore
@@ -48,7 +48,11 @@ SECRET_FIELDS: dict[str, str] = {"vision": "api_key", "dsm": "password"}
 class Scannable(Protocol):
     """Minimal scanner surface used by :class:`ScanService`."""
 
-    def scan(self, progress: Callable[[MediaItem], None] | None = None) -> ScanReport: ...
+    def scan(
+        self,
+        progress: Callable[[MediaItem], None] | None = None,
+        on_event: Callable[[ScanEvent], None] | None = None,
+    ) -> ScanReport: ...
 
 
 def _sse_event(event_type: str, data: Any) -> bytes:
@@ -90,6 +94,7 @@ class ScanService:
         self.last_report: dict[str, Any] | None = None
         self.error: str | None = None
         self._ever_started = False
+        self.progress: dict[str, Any] | None = None
 
     def start(self) -> bool:
         """Begin a scan in the background; returns False when one is running."""
@@ -98,6 +103,7 @@ class ScanService:
                 return False
             self.state = "running"
             self.error = None
+            self.progress = None
             self._ever_started = True
             threading.Thread(target=self._run, daemon=True).start()
             return True
@@ -108,7 +114,41 @@ class ScanService:
                 "state": self.state,
                 "last_report": self.last_report,
                 "error": self.error,
+                "progress": self.progress,
             }
+
+    def _on_scan_event(self, event: ScanEvent) -> None:
+        """Track scanner progress events and forward them to SSE subscribers."""
+        with self._lock:
+            if event.type == "scan_start":
+                self.progress = {
+                    "processed": 0,
+                    "total": event.total,
+                    "remaining": event.remaining,
+                    "stage": None,
+                    "current_path": None,
+                    "eta_seconds": None,
+                }
+            elif event.type == "stage" and self.progress is not None:
+                self.progress["stage"] = event.stage
+                self.progress["current_path"] = event.path
+            elif event.type == "item_done" and self.progress is not None:
+                self.progress["processed"] = event.processed
+                self.progress["remaining"] = event.remaining
+                self.progress["eta_seconds"] = event.eta_seconds
+                self.progress["stage"] = None
+        self._publish(
+            {
+                "type": event.type,
+                "stage": event.stage,
+                "item_id": event.item_id,
+                "path": event.path,
+                "processed": event.processed,
+                "remaining": event.remaining,
+                "total": event.total,
+                "eta_seconds": event.eta_seconds,
+            }
+        )
 
     def _publish(self, event: dict[str, Any]) -> None:
         for queue in list(self._subscribers):
@@ -121,7 +161,7 @@ class ScanService:
             def on_item(item: MediaItem) -> None:
                 self._publish({"type": "item", "item_id": item.item_id, "path": item.path})
 
-            report = scanner.scan(progress=on_item)
+            report = scanner.scan(progress=on_item, on_event=self._on_scan_event)
             with self._lock:
                 self.last_report = asdict(report)
                 self.state = "done"
