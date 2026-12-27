@@ -57,8 +57,8 @@ class AuthStore:
         self._conn.close()
 
     def has_users(self) -> bool:
-        row = self._conn.execute("SELECT COUNT(*) AS n FROM users").fetchone()
-        return int(row["n"]) > 0
+        row = self._conn.query_one("SELECT COUNT(*) AS n FROM users")
+        return row is not None and int(row["n"]) > 0
 
     def setup(self, username: str, password: str) -> None:
         """Create the initial admin account. Fails when any user already exists."""
@@ -74,10 +74,10 @@ class AuthStore:
 
     def login(self, username: str, password: str) -> str | None:
         """Verify credentials and return a new session token, or ``None``."""
-        row = self._conn.execute(
+        row = self._conn.query_one(
             "SELECT user_id, password_hash, salt FROM users WHERE username = ?",
             (username,),
-        ).fetchone()
+        )
         if row is None:
             # Constant-ish work factor even for unknown users.
             hash_password(password, b"0" * 16)
@@ -96,20 +96,18 @@ class AuthStore:
         return token
 
     def validate(self, token: str) -> bool:
-        row = self._conn.execute(
-            "SELECT expires_at FROM sessions WHERE token = ?", (token,)
-        ).fetchone()
+        row = self._conn.query_one("SELECT expires_at FROM sessions WHERE token = ?", (token,))
         return row is not None and float(row["expires_at"]) > time.time()
 
     def username_for(self, token: str) -> str | None:
-        row = self._conn.execute(
+        row = self._conn.query_one(
             """
             SELECT u.username FROM sessions s
             JOIN users u ON u.user_id = s.user_id
             WHERE s.token = ? AND s.expires_at > ?
             """,
             (token, time.time()),
-        ).fetchone()
+        )
         return str(row["username"]) if row is not None else None
 
     def logout(self, token: str) -> None:

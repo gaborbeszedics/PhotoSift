@@ -100,10 +100,10 @@ class ScanStore:
     # -- item bookkeeping -------------------------------------------------
 
     def get_fingerprint(self, item_id: str) -> Fingerprint | None:
-        row = self._conn.execute(
+        row = self._conn.query_one(
             "SELECT path, size_bytes, modified_at FROM items WHERE item_id = ?",
             (item_id,),
-        ).fetchone()
+        )
         if row is None:
             return None
         return Fingerprint(
@@ -162,7 +162,7 @@ class ScanStore:
 
     def mark_missing(self, seen_item_ids: set[str]) -> list[str]:
         """Mark items not present in the latest scan as missing. Returns removed ids."""
-        rows = self._conn.execute("SELECT item_id FROM items").fetchall()
+        rows = self._conn.query_all("SELECT item_id FROM items")
         removed = [row["item_id"] for row in rows if row["item_id"] not in seen_item_ids]
         if removed:
             self._conn.executemany(
@@ -191,9 +191,7 @@ class ScanStore:
         self._conn.commit()
 
     def get_check_results(self, item_id: str) -> list[sqlite3.Row]:
-        return self._conn.execute(
-            "SELECT * FROM check_results WHERE item_id = ?", (item_id,)
-        ).fetchall()
+        return self._conn.query_all("SELECT * FROM check_results WHERE item_id = ?", (item_id,))
 
     # -- duplicate detection ----------------------------------------------
 
@@ -206,9 +204,7 @@ class ScanStore:
         self._conn.commit()
 
     def get_all_hashes(self) -> dict[str, int]:
-        rows = self._conn.execute(
-            "SELECT item_id, dhash FROM items WHERE dhash IS NOT NULL"
-        ).fetchall()
+        rows = self._conn.query_all("SELECT item_id, dhash FROM items WHERE dhash IS NOT NULL")
         return {row["item_id"]: from_signed64(row["dhash"]) for row in rows}
 
     def replace_duplicate_groups(self, groups: list[tuple[str, list[str]]]) -> None:
@@ -221,9 +217,7 @@ class ScanStore:
         self._conn.commit()
 
     def get_duplicate_groups(self) -> list[tuple[str, list[str]]]:
-        rows = self._conn.execute(
-            "SELECT anchor_id, member_ids_json FROM duplicate_groups"
-        ).fetchall()
+        rows = self._conn.query_all("SELECT anchor_id, member_ids_json FROM duplicate_groups")
         return [(row["anchor_id"], json.loads(row["member_ids_json"])) for row in rows]
 
     # -- semantic analysis cache -------------------------------------------
@@ -242,9 +236,9 @@ class ScanStore:
         self._conn.commit()
 
     def get_semantic_cache(self, cache_key: str) -> str | None:
-        row = self._conn.execute(
+        row = self._conn.query_one(
             "SELECT payload_json FROM semantic_cache WHERE cache_key = ?", (cache_key,)
-        ).fetchone()
+        )
         return row["payload_json"] if row else None
 
     # -- item scores ---------------------------------------------------------
@@ -281,13 +275,7 @@ class ScanStore:
         self._conn.commit()
 
     def get_item_score(self, item_id: str) -> sqlite3.Row | None:
-        row = self._conn.execute(
-            "SELECT * FROM item_scores WHERE item_id = ?", (item_id,)
-        ).fetchone()
-        if row is None:
-            return None
-        result: sqlite3.Row = row
-        return result
+        return self._conn.query_one("SELECT * FROM item_scores WHERE item_id = ?", (item_id,))
 
     # -- review workflow ----------------------------------------------------
 
@@ -345,7 +333,7 @@ class ScanStore:
         where, params = self._build_item_filters(
             category, min_score, max_score, review_status, search
         )
-        rows = self._conn.execute(
+        rows = self._conn.query_all(
             f"""
             SELECT i.item_id, i.path, i.media_type, i.size_bytes, i.modified_at,
                    i.width, i.height, i.duration_seconds, i.review_status,
@@ -357,7 +345,7 @@ class ScanStore:
             LIMIT ? OFFSET ?
             """,
             [*params, limit, offset],
-        ).fetchall()
+        )
         return list(rows)
 
     def count_items(
@@ -373,7 +361,7 @@ class ScanStore:
         where, params = self._build_item_filters(
             category, min_score, max_score, review_status, search
         )
-        row = self._conn.execute(
+        row = self._conn.query_one(
             f"""
             SELECT COUNT(*) AS n
             FROM items i
@@ -381,12 +369,17 @@ class ScanStore:
             {where}
             """,
             params,
-        ).fetchone()
-        return int(row["n"])
+        )
+        return int(row["n"]) if row is not None else 0
+
+    def get_item_path(self, item_id: str) -> str | None:
+        """Filesystem path of one item, or None when unknown."""
+        row = self._conn.query_one("SELECT path FROM items WHERE item_id = ?", (item_id,))
+        return row["path"] if row is not None else None
 
     def get_item_detail(self, item_id: str) -> dict[str, object] | None:
         """Full detail for one item: metadata, score, checks, semantic payload, duplicates."""
-        item = self._conn.execute("SELECT * FROM items WHERE item_id = ?", (item_id,)).fetchone()
+        item = self._conn.query_one("SELECT * FROM items WHERE item_id = ?", (item_id,))
         if item is None:
             return None
         score = self.get_item_score(item_id)
@@ -413,11 +406,12 @@ class ScanStore:
 
     def count_by_category(self) -> dict[str, int]:
         """Scored-item counts per category, plus ``unscored`` for items without a score."""
-        rows = self._conn.execute(
+        rows = self._conn.query_all(
             "SELECT category, COUNT(*) AS n FROM item_scores GROUP BY category"
-        ).fetchall()
+        )
         counts: dict[str, int] = {row["category"]: row["n"] for row in rows}
-        total = self._conn.execute("SELECT COUNT(*) AS n FROM items").fetchone()["n"]
+        total_row = self._conn.query_one("SELECT COUNT(*) AS n FROM items")
+        total = total_row["n"] if total_row is not None else 0
         scored = sum(counts.values())
         counts["unscored"] = max(0, total - scored)
         return counts

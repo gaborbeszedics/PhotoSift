@@ -14,10 +14,12 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { ApiClient } from "../api/client";
 import type { StatsResponse } from "../api/types";
+import ReviewQueue from "../components/ReviewQueue";
 import { useI18n } from "../i18n";
 
 interface DashboardProps {
   client: ApiClient;
+  onOpenItem: (itemId: string) => void;
 }
 
 const POLL_INTERVAL_MS = 2000;
@@ -43,7 +45,7 @@ function formatDuration(seconds: number): string {
   return `${hours}h ${minutes % 60}m`;
 }
 
-export default function Dashboard({ client }: DashboardProps) {
+export default function Dashboard({ client, onOpenItem }: DashboardProps) {
   const { t } = useI18n();
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -220,6 +222,8 @@ export default function Dashboard({ client }: DashboardProps) {
           </Typography>
         )}
       </Paper>
+
+      <ReviewQueue client={client} onOpenItem={onOpenItem} />
     </Box>
   );
 }

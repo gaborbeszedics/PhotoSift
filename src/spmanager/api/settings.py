@@ -36,7 +36,7 @@ class SettingsStore:
         self._conn.close()
 
     def get(self, key: str, default: Any = None) -> Any:
-        row = self._conn.execute("SELECT value_json FROM settings WHERE key = ?", (key,)).fetchone()
+        row = self._conn.query_one("SELECT value_json FROM settings WHERE key = ?", (key,))
         if row is None:
             return default
         parsed: object = json.loads(str(row["value_json"]))
@@ -55,7 +55,7 @@ class SettingsStore:
         self._conn.commit()
 
     def all(self) -> dict[str, Any]:
-        rows = self._conn.execute("SELECT key, value_json FROM settings").fetchall()
+        rows = self._conn.query_all("SELECT key, value_json FROM settings")
         result: dict[str, Any] = {}
         for row in rows:
             parsed: object = json.loads(str(row["value_json"]))

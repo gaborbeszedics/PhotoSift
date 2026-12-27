@@ -17,6 +17,7 @@ from typing import Any, Protocol
 
 from ..dsm.client import DsmClient, DsmCredentials
 from ..dsm.photos import SynologyPhotosSource
+from ..ffmpeg import CommandRunner, extract_jpeg_frame
 from ..local_source import LocalFolderSource
 from ..models import MediaItem
 from ..scanner import ScanEvent, ScanReport
@@ -224,11 +225,15 @@ class App:
         settings_store: SettingsStore,
         scanner_factory: Callable[[], Scannable],
         log_file: Path | None = None,
+        thumbnail_runner: CommandRunner | None = None,
+        ffmpeg_bin: str = "ffmpeg",
     ) -> None:
         self._scan_store = scan_store
         self._auth = auth_store
         self._settings = settings_store
         self._log_file = log_file
+        self._thumbnail_runner = thumbnail_runner
+        self._ffmpeg_bin = ffmpeg_bin
         self.scan_service = ScanService(scanner_factory)
         self._router = Router()
         self._register_routes()
@@ -241,6 +246,7 @@ class App:
         add("GET", "/api/auth/status", self._auth_status)
         add("POST", "/api/auth/setup", self._auth_setup)
         add("POST", "/api/auth/login", self._auth_login)
+        add("GET", "/api/items/{item_id}/thumbnail", self._get_thumbnail)
         add("POST", "/api/auth/logout", self._auth_logout)
         add("GET", "/api/auth/me", self._auth_me)
         add("GET", "/api/items", self._list_items)
@@ -266,7 +272,7 @@ class App:
                     raise ApiError(405, "method not allowed")
                 raise ApiError(404, "not found")
             handler, params = resolved
-            token = request.bearer_token()
+            token = request.bearer_token() or request.query.get("token")
             authenticated = token is not None and self._auth.validate(token)
             if not self._is_public(request.path) and not authenticated:
                 raise ApiError(401, "authentication required")
@@ -392,6 +398,23 @@ class App:
         if detail is None:
             raise ApiError(404, "item not found")
         return Response.json(detail)
+
+    def _get_thumbnail(self, request: Request, params: dict[str, str]) -> Response:
+        """JPEG preview frame for one item, extracted on demand with FFmpeg.
+
+        Served as raw bytes so the UI can use it directly in ``<img>`` tags;
+        the token may arrive via query string because image requests cannot
+        carry Authorization headers.
+        """
+        path = self._scan_store.get_item_path(params["item_id"])
+        if path is None:
+            raise ApiError(404, "item not found")
+        if self._thumbnail_runner is None:
+            raise ApiError(503, "thumbnail extraction unavailable (no FFmpeg runner)")
+        frame = extract_jpeg_frame(path, self._thumbnail_runner, ffmpeg_bin=self._ffmpeg_bin)
+        if frame is None:
+            raise ApiError(422, "could not extract a preview frame")
+        return Response.bytes(frame, content_type="image/jpeg")
 
     def _set_review(self, request: Request, params: dict[str, str]) -> Response:
         item_id = params["item_id"]

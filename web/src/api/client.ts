@@ -107,6 +107,15 @@ export class ApiClient {
     return this.request("GET", `/api/items/${encodeURIComponent(itemId)}`);
   }
 
+  /**
+   * URL for an item's JPEG preview frame. Image requests cannot carry
+   * Authorization headers, so the token travels as a query parameter.
+   */
+  thumbnailUrl(itemId: string): string {
+    const qs = this.token ? `&token=${encodeURIComponent(this.token)}` : "";
+    return `${this.baseUrl}/api/items/${encodeURIComponent(itemId)}/thumbnail?${qs}`;
+  }
+
   setReview(itemId: string, status: ReviewStatus): Promise<{ ok: boolean }> {
     return this.request("PUT", `/api/items/${encodeURIComponent(itemId)}/review`, {
       status,

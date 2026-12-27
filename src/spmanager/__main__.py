@@ -289,6 +289,7 @@ def build_app(config: RuntimeConfig) -> tuple[App, list[Any]]:
         settings_store=settings_store,
         scanner_factory=_build_scanner_factory(config, scan_store, settings_store),
         log_file=config.log_file,
+        thumbnail_runner=SubprocessRunner(),
     )
     return app, [scan_store, auth_store, settings_store]
 

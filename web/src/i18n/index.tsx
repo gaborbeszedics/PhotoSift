@@ -40,6 +40,15 @@ export const en = {
   lastReport: "Last report",
   exportCsv: "Export CSV",
 
+  // Review queue
+  reviewQueue: "Review queue",
+  reviewQueueEmpty: "Nothing waiting for your decision — every item is already reviewed or kept.",
+  reviewQueueEnd: "That's all the pending items.",
+  deleteItem: "Delete item",
+  deleteNotImplemented:
+    "Deleting media from the NAS is not implemented yet — PhotoSift never modifies your files. Use File Station to remove items manually for now.",
+  close: "Close",
+
   // Browser
   search: "Search path…",
   allCategories: "All categories",
@@ -149,6 +158,16 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   scanEta: "Becsült hátralévő idő",
   lastReport: "Legutóbbi jelentés",
   exportCsv: "CSV export",
+
+  // Review queue
+  reviewQueue: "Átnézési sor",
+  reviewQueueEmpty:
+    "Nincs várakozó elem a döntéshez — minden elem már átnézett vagy megtartott.",
+  reviewQueueEnd: "Ennyit tartalmaz a függő elemek listája.",
+  deleteItem: "Elem törlése",
+  deleteNotImplemented:
+    "A média törlése a NAS-ról még nincs megvalósítva — a PhotoSift soha nem módosítja a fájljaidat. Egyelőre manuálisan a File Stationból törölheted az elemeket.",
+  close: "Bezárás",
 
   // Browser
   search: "Keresés útvonalra…",

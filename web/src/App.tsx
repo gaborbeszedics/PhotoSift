@@ -12,6 +12,8 @@ import SettingsPage from "./pages/SettingsPage";
 export interface View {
   name: ViewName;
   itemId?: string;
+  /** View to return to when leaving the item detail ("dashboard" by default). */
+  origin?: Exclude<ViewName, "item">;
 }
 
 export default function App() {
@@ -43,7 +45,7 @@ export default function App() {
   }
 
   const navigate = (name: ViewName) => {
-    if (name === "item") return; // items are opened from the browser only
+    if (name === "item") return; // items are opened from the browser/dashboard only
     setView({ name, itemId: undefined });
   };
 
@@ -53,18 +55,27 @@ export default function App() {
       onNavigate={navigate}
       onLogout={handleLogout}
     >
-      {view.name === "dashboard" && <Dashboard client={client} />}
+      {view.name === "dashboard" && (
+        <Dashboard
+          client={client}
+          onOpenItem={(itemId) =>
+            setView({ name: "item", itemId, origin: "dashboard" })
+          }
+        />
+      )}
       {view.name === "browser" && (
         <Browser
           client={client}
-          onOpenItem={(itemId) => setView({ name: "item", itemId })}
+          onOpenItem={(itemId) =>
+            setView({ name: "item", itemId, origin: "browser" })
+          }
         />
       )}
       {view.name === "item" && view.itemId && (
         <ItemDetail
           client={client}
           itemId={view.itemId}
-          onBack={() => setView({ name: "browser" })}
+          onBack={() => setView({ name: view.origin ?? "dashboard" })}
         />
       )}
       {view.name === "settings" && <SettingsPage client={client} />}

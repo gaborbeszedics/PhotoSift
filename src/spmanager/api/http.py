@@ -109,3 +109,12 @@ class Response:
             },
             stream=events,
         )
+
+    @classmethod
+    def bytes(cls, data: bytes, *, content_type: str, status: int = 200) -> Response:
+        """Raw binary response (thumbnails, exports)."""
+        return cls(
+            status=status,
+            body=data,
+            headers={"Content-Type": content_type},
+        )

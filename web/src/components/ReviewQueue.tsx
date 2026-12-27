@@ -1,0 +1,218 @@
+import {
+  Box,
+  Button,
+  Card,
+  CardActionArea,
+  CardMedia,
+  Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
+  Grid,
+  IconButton,
+  LinearProgress,
+  Paper,
+  Typography,
+} from "@mui/material";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import MovieIcon from "@mui/icons-material/Movie";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import type { ApiClient } from "../api/client";
+import type { ItemRow } from "../api/types";
+import { useI18n } from "../i18n";
+
+interface ReviewQueueProps {
+  client: ApiClient;
+  onOpenItem: (itemId: string) => void;
+}
+
+const PAGE_SIZE = 24;
+
+function scoreColor(score: number): "success" | "warning" | "error" {
+  if (score >= 0.65) return "success";
+  if (score >= 0.4) return "warning";
+  return "error";
+}
+
+/**
+ * Visual review queue: thumbnail cards for items awaiting a human decision
+ * (review + discard-candidate categories). Cards load lazily while scrolling;
+ * clicking one opens the full item detail view.
+ */
+export default function ReviewQueue({ client, onOpenItem }: ReviewQueueProps) {
+  const { t } = useI18n();
+  const [items, setItems] = useState<ItemRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ItemRow | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  const loadMore = useCallback(async () => {
+    if (loading) return;
+    setLoading(true);
+    try {
+      // Fetch both decision categories page by page, merged by score.
+      const [review, discard] = await Promise.all([
+        client.getItems({ review_status: "none", category: "review", limit: PAGE_SIZE }),
+        client.getItems({
+          review_status: "none",
+          category: "discard-candidate",
+          limit: PAGE_SIZE,
+        }),
+      ]);
+      setTotal(review.total + discard.total);
+      setItems((prev) => {
+        const seen = new Set(prev.map((i) => i.item_id));
+        const merged = [...review.items, ...discard.items].filter(
+          (i) => !seen.has(i.item_id)
+        );
+        return prev.length === 0 ? merged : [...prev, ...merged];
+      });
+    } catch {
+      // Keep the queue usable; the dashboard error banner covers hard failures.
+    } finally {
+      setLoading(false);
+    }
+  }, [client, loading]);
+
+  useEffect(() => {
+    loadMore();
+  }, [loadMore]);
+
+  // Lazy loading: fetch the next page when the sentinel scrolls into view.
+  useEffect(() => {
+    const node = sentinelRef.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && items.length < total) {
+          loadMore();
+        }
+      },
+      { rootMargin: "200px" }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [items.length, total, loadMore]);
+
+  const hasMore = items.length < total;
+
+  return (
+    <Paper sx={{ p: 2 }}>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 2 }}>
+        <Typography variant="h6">{t("reviewQueue")}</Typography>
+        <Chip size="small" label={total} color="warning" />
+      </Box>
+
+      {items.length === 0 && !loading && (
+        <Typography color="text.secondary">{t("reviewQueueEmpty")}</Typography>
+      )}
+
+      <Grid container spacing={2}>
+        {items.map((item) => {
+          const score = item.total_score ?? 0;
+          return (
+            <Grid item xs={12} sm={6} md={4} lg={3} key={item.item_id}>
+              <Card
+                sx={{
+                  height: "100%",
+                  display: "flex",
+                  flexDirection: "column",
+                  borderRadius: 2,
+                  boxShadow: 3,
+                  transition: "transform .15s ease, box-shadow .15s ease",
+                  "&:hover": { transform: "translateY(-3px)", boxShadow: 6 },
+                }}
+              >
+                <CardActionArea onClick={() => onOpenItem(item.item_id)} sx={{ flexGrow: 1 }}>
+                  <Box sx={{ position: "relative" }}>
+                    <CardMedia
+                      component="img"
+                      height="160"
+                      image={client.thumbnailUrl(item.item_id)}
+                      alt={item.path}
+                      loading="lazy"
+                      sx={{ bgcolor: "grey.900", objectFit: "cover" }}
+                    />
+                    {item.media_type === "video" && (
+                      <MovieIcon
+                        sx={{
+                          position: "absolute",
+                          top: 8,
+                          left: 8,
+                          color: "common.white",
+                          filter: "drop-shadow(0 1px 2px rgba(0,0,0,.6))",
+                        }}
+                      />
+                    )}
+                    <Chip
+                      size="small"
+                      label={item.category === "review" ? t("review") : t("discardCandidate")}
+                      color={item.category === "review" ? "warning" : "error"}
+                      sx={{ position: "absolute", top: 8, right: 8 }}
+                    />
+                  </Box>
+                </CardActionArea>
+                <Box sx={{ px: 1.5, pb: 1.5 }}>
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+                    <LinearProgress
+                      variant="determinate"
+                      value={score * 100}
+                      color={scoreColor(score)}
+                      sx={{ flexGrow: 1, height: 8, borderRadius: 4 }}
+                    />
+                    <Typography variant="body2" fontWeight={600}>
+                      {score.toFixed(2)}
+                    </Typography>
+                    <IconButton
+                      size="small"
+                      aria-label={t("deleteItem")}
+                      onClick={() => setDeleteTarget(item)}
+                      sx={{ color: "error.main" }}
+                    >
+                      <DeleteOutlineIcon fontSize="small" />
+                    </IconButton>
+                  </Box>
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ display: "block", mt: 0.5, wordBreak: "break-all" }}
+                  >
+                    {item.path}
+                  </Typography>
+                </Box>
+              </Card>
+            </Grid>
+          );
+        })}
+      </Grid>
+
+      <Box ref={sentinelRef} sx={{ height: 1 }} />
+      {loading && (
+        <Box sx={{ mt: 1 }}>
+          <LinearProgress />
+        </Box>
+      )}
+      {!hasMore && items.length > 0 && (
+        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
+          {t("reviewQueueEnd")}
+        </Typography>
+      )}
+
+      <Dialog open={deleteTarget !== null} onClose={() => setDeleteTarget(null)}>
+        <DialogTitle>{t("deleteItem")}</DialogTitle>
+        <DialogContent>
+          <DialogContentText>{t("deleteNotImplemented")}</DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeleteTarget(null)} variant="contained">
+            {t("close")}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Paper>
+  );
+}

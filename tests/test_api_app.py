@@ -261,6 +261,72 @@ class TestItemsEndpoints:
         assert payload["item"]["item_id"] == path_id
 
 
+class TestThumbnailEndpoint:
+    """GET /api/items/{id}/thumbnail — on-demand JPEG preview frames."""
+
+    JPEG_MAGIC = b"\xff\xd8\xff\xe0" + b"x" * 32
+
+    class FakeRunner:
+        def __init__(self, data=b"", rc=0):
+            self._data = data
+            self._rc = rc
+
+        def run_bytes(self, args):
+            return (self._rc, self._data, b"")
+
+    def _app_with_runner(self, env, runner):
+        from spmanager.api.app import App
+
+        return App(
+            scan_store=env.scan_store,
+            auth_store=env.auth_store,
+            settings_store=env.settings_store,
+            scanner_factory=lambda: FakeScanner(),
+            thumbnail_runner=runner,
+        )
+
+    def test_thumbnail_returns_jpeg_bytes(self, env):
+        token = setup_admin(env.app)
+        seed_item(env.scan_store, "a")
+        app = self._app_with_runner(env, self.FakeRunner(data=self.JPEG_MAGIC))
+        response = get(app, "/api/items/a/thumbnail", token=token)
+        assert response.status == 200
+        assert response.headers["Content-Type"] == "image/jpeg"
+        assert response.body.startswith(self.JPEG_MAGIC[:3])
+
+    def test_thumbnail_unknown_item_404(self, env):
+        token = setup_admin(env.app)
+        app = self._app_with_runner(env, self.FakeRunner(data=self.JPEG_MAGIC))
+        assert get(app, "/api/items/missing/thumbnail", token=token).status == 404
+
+    def test_thumbnail_extraction_failure_422(self, env):
+        token = setup_admin(env.app)
+        seed_item(env.scan_store, "a")
+        app = self._app_with_runner(env, self.FakeRunner(data=b"", rc=1))
+        response = get(app, "/api/items/a/thumbnail", token=token)
+        assert response.status == 422
+
+    def test_thumbnail_without_runner_503(self, env):
+        token = setup_admin(env.app)
+        seed_item(env.scan_store, "a")
+        # env.app has no thumbnail_runner configured.
+        assert get(env.app, "/api/items/a/thumbnail", token=token).status == 503
+
+    def test_thumbnail_accepts_query_token(self, env):
+        # <img> tags cannot send Authorization headers; the token rides in
+        # the query string instead.
+        token = setup_admin(env.app)
+        seed_item(env.scan_store, "a")
+        app = self._app_with_runner(env, self.FakeRunner(data=self.JPEG_MAGIC))
+        response = get(app, f"/api/items/a/thumbnail?token={token}")
+        assert response.status == 200
+
+    def test_thumbnail_requires_auth(self, env):
+        seed_item(env.scan_store, "a")
+        app = self._app_with_runner(env, self.FakeRunner(data=self.JPEG_MAGIC))
+        assert get(app, "/api/items/a/thumbnail").status == 401
+
+
 class TestReviewWorkflow:
     def test_set_review_status(self, env):
         token = setup_admin(env.app)
