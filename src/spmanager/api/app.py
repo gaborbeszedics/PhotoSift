@@ -17,9 +17,11 @@ from typing import Any, Protocol
 
 from ..dsm.client import DsmClient, DsmCredentials
 from ..dsm.photos import SynologyPhotosSource
+from ..local_source import LocalFolderSource
 from ..models import MediaItem
 from ..scanner import ScanReport
 from ..storage import REVIEW_STATUSES, ScanStore
+from ..vision.client import VisionClient, VisionConfig
 from .auth import AuthStore
 from .export import build_csv_export
 from .http import ApiError, Request, Response
@@ -199,6 +201,7 @@ class App:
         add("GET", "/api/settings", self._get_settings)
         add("PUT", "/api/settings", self._put_settings)
         add("POST", "/api/settings/dsm/test", self._test_dsm)
+        add("POST", "/api/settings/vision/test", self._test_vision)
         add("GET", "/api/logs", self._logs)
         add("GET", "/api/export", self._export)
 
@@ -428,12 +431,23 @@ class App:
         host = field("host")
         account = field("account")
         folder_id = field("folder_id")
+        source_type = field("source_type")
+        if not isinstance(folder_id, str) or not folder_id.strip():
+            raise ApiError(400, "folder_id is required")
+
+        # Local mode scans a mounted directory; no DSM credentials needed.
+        if source_type == "local":
+            try:
+                items = LocalFolderSource(folder_id.strip()).list_items()
+            except Exception as exc:  # surface any failure to the UI
+                logger.warning("Local folder test failed: %s", exc)
+                return Response.json({"ok": False, "error": str(exc)})
+            return Response.json({"ok": True, "items": len(items)})
+
         if not isinstance(host, str) or not host.strip():
             raise ApiError(400, "host is required")
         if not isinstance(account, str) or not account.strip():
             raise ApiError(400, "account is required")
-        if not isinstance(folder_id, str) or not folder_id.strip():
-            raise ApiError(400, "folder_id is required")
         password = field("password")
         https = bool(field("https"))
         port_raw = field("port")
@@ -458,6 +472,45 @@ class App:
             logger.warning("DSM connection test failed: %s", exc)
             return Response.json({"ok": False, "error": str(exc)})
         return Response.json({"ok": True, "items": len(items)})
+
+    def _test_vision(self, request: Request, params: dict[str, str]) -> Response:
+        """Query the vision endpoint's ``/models`` list to verify connectivity.
+
+        Accepts the same fields as the ``vision`` settings section; when the
+        api_key is omitted or masked, the stored one is used. Returns the
+        available model ids so the UI can offer them for selection.
+        """
+        body = request.json()
+        if not isinstance(body, dict):
+            raise ApiError(400, "payload must be a JSON object")
+        stored = self._settings.get("vision", {})
+        stored = stored if isinstance(stored, dict) else {}
+
+        def field(name: str) -> Any:
+            value = body.get(name)
+            if value is None or value == MASKED:
+                return stored.get(name)
+            return value
+
+        base_url = field("base_url")
+        if not isinstance(base_url, str) or not base_url.strip():
+            raise ApiError(400, "base_url is required")
+        api_key = field("api_key")
+        model = field("model")
+
+        client = VisionClient(
+            config=VisionConfig(
+                base_url=base_url.strip(),
+                api_key=api_key if isinstance(api_key, str) and api_key else None,
+                model=model if isinstance(model, str) and model else "local-vision-model",
+            )
+        )
+        try:
+            models = client.list_models()
+        except Exception as exc:  # surface any connection failure to the UI
+            logger.warning("Vision connection test failed: %s", exc)
+            return Response.json({"ok": False, "error": str(exc)})
+        return Response.json({"ok": True, "models": models})
 
     # -- logs --------------------------------------------------------------------------
 

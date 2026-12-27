@@ -106,3 +106,57 @@ def test_backoff_sleeps_increase():
 def test_urllib_transport_constructible():
     # Smoke test: real HTTP is covered on-device.
     assert hasattr(UrllibTransport(), "post_json")
+
+
+class _FakeResponse:
+    def __init__(self, body: bytes) -> None:
+        self._body = body
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self) -> _FakeResponse:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+
+def test_list_models_returns_ids(monkeypatch):
+    import spmanager.vision.client as vc
+
+    seen_urls: list[str] = []
+
+    def fake_urlopen(request, timeout=0):  # noqa: ANN001, ANN202
+        seen_urls.append(request.full_url)
+        return _FakeResponse(b'{"data": [{"id": "llava-7b"}, {"id": "qwen-vl"}]}')
+
+    monkeypatch.setattr(vc.urllib.request, "urlopen", fake_urlopen)
+    client = VisionClient(VisionConfig(base_url="http://nas.local:8080/v1"))
+    assert client.list_models() == ["llava-7b", "qwen-vl"]
+    assert seen_urls == ["http://nas.local:8080/v1/models"]
+
+
+def test_list_models_bad_shape_raises(monkeypatch):
+    import spmanager.vision.client as vc
+
+    monkeypatch.setattr(
+        vc.urllib.request, "urlopen", lambda request, timeout=0: _FakeResponse(b"{}")
+    )
+    client = VisionClient(VisionConfig())
+    with pytest.raises(VisionError, match="unexpected /models"):
+        client.list_models()
+
+
+def test_list_models_network_error_raises(monkeypatch):
+    import urllib.error
+
+    import spmanager.vision.client as vc
+
+    def fail(request, timeout=0):  # noqa: ANN001, ANN202
+        raise urllib.error.URLError("down")
+
+    monkeypatch.setattr(vc.urllib.request, "urlopen", fail)
+    client = VisionClient(VisionConfig())
+    with pytest.raises(VisionError, match="failed"):
+        client.list_models()

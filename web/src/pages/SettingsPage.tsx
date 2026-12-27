@@ -6,6 +6,8 @@ import {
   IconButton,
   InputAdornment,
   Paper,
+  MenuItem,
+  Slider,
   Stack,
   Switch,
   TextField,
@@ -29,6 +31,7 @@ interface DsmForm {
   folder_id: string;
   https: boolean;
   port: string;
+  source_type: "api" | "local";
 }
 
 interface VisionForm {
@@ -52,6 +55,7 @@ export default function SettingsPage({ client }: SettingsPageProps) {
     folder_id: "",
     https: true,
     port: "",
+    source_type: "api",
   });
   const [vision, setVision] = useState<VisionForm>({ base_url: "", api_key: "", model: "" });
   const [scoring, setScoring] = useState<ScoringForm>({
@@ -77,6 +81,7 @@ export default function SettingsPage({ client }: SettingsPageProps) {
           folder_id: typeof d["folder_id"] === "string" ? d["folder_id"] : "",
           https: d["https"] !== false,
           port: d["port"] != null ? String(d["port"]) : "",
+          source_type: d["source_type"] === "local" ? "local" : "api",
         });
         setVision({
           base_url: typeof v["base_url"] === "string" ? v["base_url"] : "",
@@ -106,6 +111,7 @@ export default function SettingsPage({ client }: SettingsPageProps) {
         folder_id: dsm.folder_id,
         https: dsm.https,
         port: dsm.port.trim() === "" ? null : Number(dsm.port),
+        source_type: dsm.source_type,
       });
       setMessage(t("saved"));
     } catch (err) {
@@ -124,6 +130,7 @@ export default function SettingsPage({ client }: SettingsPageProps) {
         password: dsm.password,
         folder_id: dsm.folder_id,
         https: dsm.https,
+        source_type: dsm.source_type,
         port: dsm.port.trim() === "" ? null : Number(dsm.port),
       });
       if (result.ok) {
@@ -146,6 +153,37 @@ export default function SettingsPage({ client }: SettingsPageProps) {
         model: vision.model,
       });
       setMessage(t("saved"));
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
+  const [visionTest, setVisionTest] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const testVisionConnection = async () => {
+    setError(null);
+    setMessage(null);
+    setVisionTest(null);
+    try {
+      const result = await client.testVision({
+        base_url: vision.base_url,
+        api_key: vision.api_key,
+        model: vision.model,
+      });
+      if (result.ok) {
+        const models = result.models ?? [];
+        // Auto-fill the model field with the first available model when the
+        // current value is empty or not offered by the endpoint.
+        if (models.length > 0 && !models.includes(vision.model)) {
+          setVision((current) => ({ ...current, model: models[0] }));
+        }
+        setVisionTest({
+          ok: true,
+          text: t("visionTestOk", { count: String(models.length) }),
+        });
+      } else {
+        setVisionTest({ ok: false, text: result.error ?? t("visionTestFailed") });
+      }
     } catch (err) {
       setError(String(err));
     }
@@ -177,61 +215,83 @@ export default function SettingsPage({ client }: SettingsPageProps) {
         </Typography>
         <Box sx={{ display: "grid", gap: 2, mt: 1 }}>
           <TextField
-            label={t("dsmHost")}
-            value={dsm.host}
-            onChange={(e) => setDsm({ ...dsm, host: e.target.value })}
-            placeholder="192.168.1.100"
+            select
+            label={t("dsmSourceType")}
+            value={dsm.source_type}
+            onChange={(e) =>
+              setDsm({ ...dsm, source_type: e.target.value as DsmForm["source_type"] })
+            }
+            helperText={t("dsmSourceTypeHelp")}
             fullWidth
-          />
+          >
+            <MenuItem value="api">{t("dsmSourceTypeApi")}</MenuItem>
+            <MenuItem value="local">{t("dsmSourceTypeLocal")}</MenuItem>
+          </TextField>
+          {dsm.source_type === "api" && (
+            <>
+              <TextField
+                label={t("dsmHost")}
+                value={dsm.host}
+                onChange={(e) => setDsm({ ...dsm, host: e.target.value })}
+                placeholder="192.168.1.100"
+                fullWidth
+              />
+              <TextField
+                label={t("dsmAccount")}
+                value={dsm.account}
+                onChange={(e) => setDsm({ ...dsm, account: e.target.value })}
+                autoComplete="off"
+                fullWidth
+              />
+              <TextField
+                label={t("dsmPassword")}
+                value={dsm.password}
+                onChange={(e) => setDsm({ ...dsm, password: e.target.value })}
+                type={showPassword ? "text" : "password"}
+                autoComplete="new-password"
+                fullWidth
+                slotProps={{
+                  input: {
+                    endAdornment: (
+                      <InputAdornment position="end">
+                        <IconButton
+                          aria-label={t("togglePasswordVisibility")}
+                          edge="end"
+                          onClick={() => setShowPassword((visible) => !visible)}
+                        >
+                          {showPassword ? <VisibilityOffIcon /> : <VisibilityIcon />}
+                        </IconButton>
+                      </InputAdornment>
+                    ),
+                  },
+                }}
+              />
+            </>
+          )}
           <TextField
-            label={t("dsmAccount")}
-            value={dsm.account}
-            onChange={(e) => setDsm({ ...dsm, account: e.target.value })}
-            autoComplete="off"
-            fullWidth
-          />
-          <TextField
-            label={t("dsmPassword")}
-            value={dsm.password}
-            onChange={(e) => setDsm({ ...dsm, password: e.target.value })}
-            type={showPassword ? "text" : "password"}
-            autoComplete="new-password"
-            fullWidth
-            slotProps={{
-              input: {
-                endAdornment: (
-                  <InputAdornment position="end">
-                    <IconButton
-                      aria-label={t("togglePasswordVisibility")}
-                      edge="end"
-                      onClick={() => setShowPassword((visible) => !visible)}
-                    >
-                      {showPassword ? <VisibilityOffIcon /> : <VisibilityIcon />}
-                    </IconButton>
-                  </InputAdornment>
-                ),
-              },
-            }}
-          />
-          <TextField
-            label={t("dsmFolderId")}
-            helperText={t("dsmFolderIdHelp")}
+            label={dsm.source_type === "local" ? t("dsmLocalFolder") : t("dsmFolderId")}
+            helperText={dsm.source_type === "local" ? t("dsmLocalFolderHelp") : t("dsmFolderIdHelp")}
             value={dsm.folder_id}
             onChange={(e) => setDsm({ ...dsm, folder_id: e.target.value })}
+            placeholder={dsm.source_type === "local" ? "/volume1/photo" : undefined}
             fullWidth
           />
-          <TextField
-            label={t("dsmPort")}
-            value={dsm.port}
-            onChange={(e) => setDsm({ ...dsm, port: e.target.value })}
-            type="number"
-            placeholder="5001"
-            fullWidth
-          />
-          <FormControlLabel
-            control={<Switch checked={dsm.https} onChange={(e) => setDsm({ ...dsm, https: e.target.checked })} />}
-            label={t("dsmHttps")}
-          />
+          {dsm.source_type === "api" && (
+            <>
+              <TextField
+                label={t("dsmPort")}
+                value={dsm.port}
+                onChange={(e) => setDsm({ ...dsm, port: e.target.value })}
+                type="number"
+                placeholder="5001"
+                fullWidth
+              />
+              <FormControlLabel
+                control={<Switch checked={dsm.https} onChange={(e) => setDsm({ ...dsm, https: e.target.checked })} />}
+                label={t("dsmHttps")}
+              />
+            </>
+          )}
           {dsmTest && (
             <Alert severity={dsmTest.ok ? "success" : "error"}>{dsmTest.text}</Alert>
           )}
@@ -271,9 +331,17 @@ export default function SettingsPage({ client }: SettingsPageProps) {
             onChange={(e) => setVision({ ...vision, model: e.target.value })}
             fullWidth
           />
-          <Button variant="contained" onClick={saveVision} sx={{ justifySelf: "start" }}>
-            {t("save")}
-          </Button>
+          {visionTest && (
+            <Alert severity={visionTest.ok ? "success" : "error"}>{visionTest.text}</Alert>
+          )}
+          <Stack direction="row" spacing={1}>
+            <Button variant="contained" onClick={saveVision}>
+              {t("save")}
+            </Button>
+            <Button variant="outlined" onClick={testVisionConnection}>
+              {t("visionTest")}
+            </Button>
+          </Stack>
         </Box>
       </Paper>
 
@@ -282,24 +350,48 @@ export default function SettingsPage({ client }: SettingsPageProps) {
           {t("scoring")}
         </Typography>
         <Box sx={{ display: "grid", gap: 2, mt: 1 }}>
-          <TextField
-            label={t("keepThreshold")}
-            value={scoring.keep_threshold}
-            onChange={(e) => setScoring({ ...scoring, keep_threshold: e.target.value })}
-            fullWidth
+          <Slider
+            valueLabelDisplay="auto"
+            value={Number(scoring.keep_threshold)}
+            onChange={(_e, value) =>
+              setScoring({ ...scoring, keep_threshold: String(value as number) })
+            }
+            min={0}
+            max={1}
+            step={0.05}
+            getAriaLabel={() => t("keepThreshold")}
           />
-          <TextField
-            label={t("reviewThreshold")}
-            value={scoring.review_threshold}
-            onChange={(e) => setScoring({ ...scoring, review_threshold: e.target.value })}
-            fullWidth
+          <Typography variant="body2" color="text.secondary">
+            {t("keepThreshold")}: {Number(scoring.keep_threshold).toFixed(2)}
+          </Typography>
+          <Slider
+            valueLabelDisplay="auto"
+            value={Number(scoring.review_threshold)}
+            onChange={(_e, value) =>
+              setScoring({ ...scoring, review_threshold: String(value as number) })
+            }
+            min={0}
+            max={1}
+            step={0.05}
+            getAriaLabel={() => t("reviewThreshold")}
           />
-          <TextField
-            label={t("semanticWeight")}
-            value={scoring.semantic_weight}
-            onChange={(e) => setScoring({ ...scoring, semantic_weight: e.target.value })}
-            fullWidth
+          <Typography variant="body2" color="text.secondary">
+            {t("reviewThreshold")}: {Number(scoring.review_threshold).toFixed(2)}
+          </Typography>
+          <Slider
+            valueLabelDisplay="auto"
+            value={Number(scoring.semantic_weight)}
+            onChange={(_e, value) =>
+              setScoring({ ...scoring, semantic_weight: String(value as number) })
+            }
+            min={0}
+            max={1}
+            step={0.05}
+            getAriaLabel={() => t("semanticWeight")}
           />
+          <Typography variant="body2" color="text.secondary">
+            {t("semanticWeight")}: {Number(scoring.semantic_weight).toFixed(2)}
+          </Typography>
           <Button variant="contained" onClick={saveScoring} sx={{ justifySelf: "start" }}>
             {t("save")}
           </Button>

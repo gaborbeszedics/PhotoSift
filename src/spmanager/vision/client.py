@@ -73,6 +73,35 @@ class VisionClient:
     transport: VisionTransport = field(default_factory=UrllibTransport)
     _sleep: Any = field(default=time.sleep, repr=False)
 
+    def list_models(self) -> list[str]:
+        """Query ``GET /models`` and return the available model ids.
+
+        Used by the settings UI to verify connectivity and offer the real
+        model names instead of guessing.
+        """
+        headers: dict[str, str] = {}
+        if self.config.api_key:
+            headers["Authorization"] = f"Bearer {self.config.api_key}"
+        url = f"{self.config.base_url.rstrip('/')}/models"
+        request = urllib.request.Request(url, headers=headers, method="GET")  # noqa: S310
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:  # noqa: S310
+                raw = response.read().decode("utf-8")
+        except (urllib.error.URLError, OSError) as exc:
+            raise VisionError(f"request to {url} failed: {exc}") from exc
+        try:
+            parsed: object = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise VisionError(f"non-JSON response from {url}") from exc
+        data = parsed.get("data") if isinstance(parsed, dict) else None
+        if not isinstance(data, list):
+            raise VisionError("unexpected /models response shape")
+        models: list[str] = []
+        for entry in data:
+            if isinstance(entry, dict) and isinstance(entry.get("id"), str):
+                models.append(entry["id"])
+        return models
+
     def chat(self, messages: list[dict[str, Any]], *, response_format_json: bool = True) -> str:
         """Send a chat request and return the assistant message content."""
         payload: dict[str, Any] = {"model": self.config.model, "messages": messages}

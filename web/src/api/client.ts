@@ -146,6 +146,11 @@ export class ApiClient {
     return this.request("POST", "/api/settings/dsm/test", values);
   }
 
+  /** Query the vision endpoint's model list to verify connectivity. */
+  testVision(values: Record<string, unknown>): Promise<{ ok: boolean; models?: string[]; error?: string }> {
+    return this.request("POST", "/api/settings/vision/test", values);
+  }
+
   /** Tail of the service log file (empty when running outside the SPK wrapper). */
   getLogs(lines = 200): Promise<{ lines: string[]; path?: string; note?: string }> {
     return this.request("GET", `/api/logs?lines=${lines}`);

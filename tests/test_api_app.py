@@ -388,6 +388,85 @@ class TestSettingsEndpoints:
         response = post(env.app, "/api/settings/dsm/test", {"host": "nas.local"}, token=token)
         assert response.status == 400
 
+    def test_dsm_test_local_mode_lists_folder(self, env, tmp_path):
+        token = setup_admin(env.app)
+        media_dir = tmp_path / "photo"
+        media_dir.mkdir()
+        (media_dir / "a.jpg").write_bytes(b"x")
+        (media_dir / "b.mp4").write_bytes(b"y")
+        response = post(
+            env.app,
+            "/api/settings/dsm/test",
+            {"source_type": "local", "folder_id": str(media_dir)},
+            token=token,
+        )
+        assert response.status == 200
+        payload = json.loads(response.body)
+        assert payload["ok"] is True
+        assert payload["items"] == 2
+
+    def test_dsm_test_local_mode_missing_folder_reports_error(self, env):
+        token = setup_admin(env.app)
+        response = post(
+            env.app,
+            "/api/settings/dsm/test",
+            {"source_type": "local", "folder_id": "/nonexistent/xyz"},
+            token=token,
+        )
+        assert response.status == 200
+        payload = json.loads(response.body)
+        assert payload["ok"] is False
+        assert "folder not found" in payload["error"]
+
+    def test_vision_test_returns_models(self, env, monkeypatch):
+        token = setup_admin(env.app)
+
+        class FakeVisionClient:
+            def __init__(self, config):
+                self.config = config
+
+            def list_models(self):
+                return ["llava-7b", "qwen-vl"]
+
+        monkeypatch.setattr("spmanager.api.app.VisionClient", FakeVisionClient)
+        response = post(
+            env.app,
+            "/api/settings/vision/test",
+            {"base_url": "http://nas.local:8080/v1"},
+            token=token,
+        )
+        assert response.status == 200
+        payload = json.loads(response.body)
+        assert payload["ok"] is True
+        assert payload["models"] == ["llava-7b", "qwen-vl"]
+
+    def test_vision_test_requires_base_url(self, env):
+        token = setup_admin(env.app)
+        response = post(env.app, "/api/settings/vision/test", {}, token=token)
+        assert response.status == 400
+
+    def test_vision_test_reports_failure(self, env, monkeypatch):
+        token = setup_admin(env.app)
+
+        class FailingVisionClient:
+            def __init__(self, config):
+                pass
+
+            def list_models(self):
+                raise RuntimeError("connection refused")
+
+        monkeypatch.setattr("spmanager.api.app.VisionClient", FailingVisionClient)
+        response = post(
+            env.app,
+            "/api/settings/vision/test",
+            {"base_url": "http://nas.local:8080/v1"},
+            token=token,
+        )
+        assert response.status == 200
+        payload = json.loads(response.body)
+        assert payload["ok"] is False
+        assert "connection refused" in payload["error"]
+
     def test_dsm_test_reports_success_with_item_count(self, env, monkeypatch):
         token = setup_admin(env.app)
 

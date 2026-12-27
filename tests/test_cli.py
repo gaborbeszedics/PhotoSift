@@ -162,6 +162,30 @@ def test_scanner_factory_uses_dsm_settings_from_store(tmp_path: Path) -> None:
         settings_store.close()
 
 
+def test_scanner_factory_local_source_mode(tmp_path: Path) -> None:
+    """``source_type: local`` scans a mounted folder without DSM credentials."""
+    from spmanager.__main__ import _build_scanner_factory
+    from spmanager.local_source import LocalFolderSource
+
+    media_dir = tmp_path / "photo"
+    media_dir.mkdir()
+    (media_dir / "a.jpg").write_bytes(b"x")
+
+    config = RuntimeConfig(data_dir=tmp_path, host="127.0.0.1", port=0)
+    settings_store = SettingsStore(tmp_path / "settings.db")
+    settings_store.set("dsm", {"source_type": "local", "folder_id": str(media_dir)})
+    scan_store = ScanStore(tmp_path / "scan.db")
+    try:
+        factory = _build_scanner_factory(config, scan_store, settings_store)
+        scanner = factory()
+        assert isinstance(scanner, IncrementalScanner)
+        source = scanner._source  # noqa: SLF001 — test wiring
+        assert isinstance(source, LocalFolderSource)
+    finally:
+        scan_store.close()
+        settings_store.close()
+
+
 def test_scanner_factory_incomplete_dsm_settings_fall_back_to_env(tmp_path: Path) -> None:
     """A partial ``dsm`` section (missing folder id) does not enable scanning."""
     from spmanager.__main__ import _build_scanner_factory

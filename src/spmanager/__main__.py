@@ -37,6 +37,7 @@ from .api.settings import SettingsStore
 from .dsm.client import DsmClient, DsmCredentials
 from .dsm.photos import SynologyPhotosSource
 from .ffmpeg import SubprocessRunner
+from .local_source import LocalFolderSource
 from .scanner import IncrementalScanner, ScanReport
 from .scoring import ScoringConfig
 from .storage import ScanStore
@@ -184,27 +185,49 @@ def _resolve_dsm_settings(
     return None
 
 
+def _local_folder_setting(settings_store: SettingsStore) -> str | None:
+    """Return the local folder path when ``dsm.source_type`` is ``local``.
+
+    Local mode scans a mounted directory (e.g. an SMB mount of the Synology
+    ``photo`` share) and needs no DSM API credentials at all.
+    """
+    stored = settings_store.get("dsm")
+    if not isinstance(stored, dict):
+        return None
+    if stored.get("source_type") != "local":
+        return None
+    folder = stored.get("folder_id")
+    if isinstance(folder, str) and folder.strip():
+        return folder.strip()
+    return None
+
+
 def _build_scanner_factory(
     config: RuntimeConfig, scan_store: ScanStore, settings_store: SettingsStore
 ) -> Callable[[], Any]:
     """Return a scanner factory; falls back to :class:`EmptySource` pre-config."""
 
     def factory() -> Any:
-        dsm = _resolve_dsm_settings(config, settings_store)
-        if dsm is None:
-            logger.info("DSM connection not configured; scans are no-ops until setup")
-            return EmptySource()
+        local_folder = _local_folder_setting(settings_store)
+        if local_folder is not None:
+            logger.info("Scanning local folder %s (no DSM API)", local_folder)
+            source: Any = LocalFolderSource(local_folder)
+        else:
+            dsm = _resolve_dsm_settings(config, settings_store)
+            if dsm is None:
+                logger.info("DSM connection not configured; scans are no-ops until setup")
+                return EmptySource()
 
-        host, account, password, folder_id, use_https, port = dsm
-        credentials = DsmCredentials(
-            host=host,
-            account=account,
-            password=password,
-            use_https=use_https,
-            port=port,
-        )
-        client = DsmClient(credentials)
-        source = SynologyPhotosSource(client, folder_id)
+            host, account, password, folder_id, use_https, port = dsm
+            credentials = DsmCredentials(
+                host=host,
+                account=account,
+                password=password,
+                use_https=use_https,
+                port=port,
+            )
+            client = DsmClient(credentials)
+            source = SynologyPhotosSource(client, folder_id)
 
         analyzer: VisionAnalyzer | None = None
         vision = settings_store.get("vision")

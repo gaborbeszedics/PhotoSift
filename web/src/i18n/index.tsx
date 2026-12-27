@@ -67,6 +67,14 @@ export const en = {
 
   // Settings
   dsmConnection: "Synology Photos connection",
+  dsmSourceType: "Media source",
+  dsmSourceTypeHelp:
+    "API uses the DSM FileStation endpoint; Local scans a mounted folder without any login.",
+  dsmSourceTypeApi: "DSM API",
+  dsmSourceTypeLocal: "Local folder (SMB mount)",
+  dsmLocalFolder: "Local folder path",
+  dsmLocalFolderHelp:
+    "Absolute path of the mounted photo library, e.g. /volume1/photo or an SMB mount point.",
   dsmHost: "NAS host or address",
   dsmAccount: "Account",
   dsmPassword: "Password",
@@ -78,6 +86,9 @@ export const en = {
   dsmTest: "Test connection",
   dsmTestOk: "Connection OK — {count} items found.",
   dsmTestFailed: "Connection failed.",
+  visionTest: "Test connection",
+  visionTestOk: "Vision endpoint OK — {count} models available.",
+  visionTestFailed: "Vision test failed.",
   togglePasswordVisibility: "Show or hide password",
 
   // Logs
@@ -158,6 +169,14 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
 
   // Settings
   dsmConnection: "Synology Photos kapcsolat",
+  dsmSourceType: "Média forrás",
+  dsmSourceTypeHelp:
+    "Az API a DSM FileStation végpontot használja; a Lokális bejelentkezés nélkül, csatolt mappát szkennel.",
+  dsmSourceTypeApi: "DSM API",
+  dsmSourceTypeLocal: "Lokális mappa (SMB csatolás)",
+  dsmLocalFolder: "Lokális mappa útvonala",
+  dsmLocalFolderHelp:
+    "A csatolt fényképtár abszolút útvonala, pl. /volume1/photo vagy egy SMB csatolási pont.",
   dsmHost: "NAS host vagy cím",
   dsmAccount: "Fiók",
   dsmPassword: "Jelszó",
@@ -169,6 +188,9 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   dsmTest: "Kapcsolat tesztelése",
   dsmTestOk: "A kapcsolat működik — {count} elem található.",
   dsmTestFailed: "A kapcsolat sikertelen.",
+  visionTest: "Kapcsolat tesztelése",
+  visionTestOk: "A Vision végpont működik — {count} modell érhető el.",
+  visionTestFailed: "A Vision teszt sikertelen.",
   togglePasswordVisibility: "Jelszó megjelenítése vagy elrejtése",
 
   // Logs
