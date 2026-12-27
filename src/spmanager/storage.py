@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .db import LockedConnection
+from .duplicates import from_signed64, to_signed64
 from .models import Fingerprint, MediaType
 
 _SCHEMA = """
@@ -197,14 +198,18 @@ class ScanStore:
     # -- duplicate detection ----------------------------------------------
 
     def save_dhash(self, item_id: str, dhash: int) -> None:
-        self._conn.execute("UPDATE items SET dhash = ? WHERE item_id = ?", (dhash, item_id))
+        # SQLite INTEGER is signed 64-bit; store hashes as signed values.
+        self._conn.execute(
+            "UPDATE items SET dhash = ? WHERE item_id = ?",
+            (to_signed64(dhash), item_id),
+        )
         self._conn.commit()
 
     def get_all_hashes(self) -> dict[str, int]:
         rows = self._conn.execute(
             "SELECT item_id, dhash FROM items WHERE dhash IS NOT NULL"
         ).fetchall()
-        return {row["item_id"]: row["dhash"] for row in rows}
+        return {row["item_id"]: from_signed64(row["dhash"]) for row in rows}
 
     def replace_duplicate_groups(self, groups: list[tuple[str, list[str]]]) -> None:
         """Replace the stored duplicate-group snapshot (full refresh per scan)."""

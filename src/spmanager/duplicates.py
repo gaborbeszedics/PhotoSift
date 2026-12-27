@@ -30,6 +30,22 @@ def dhash_from_gray(gray: bytes, *, width: int = 9, height: int = 8) -> int:
     return bits
 
 
+def to_signed64(value: int) -> int:
+    """Reinterpret an unsigned 64-bit hash as a signed integer.
+
+    SQLite INTEGER is signed 64-bit, so hashes with the top bit set (>= 2**63)
+    must be converted before storage.
+    """
+    if value >= 1 << 63:
+        return value - (1 << 64)
+    return value
+
+
+def from_signed64(value: int) -> int:
+    """Inverse of :func:`to_signed64` — restore the unsigned hash."""
+    return value & ((1 << 64) - 1)
+
+
 def hamming_distance(a: int, b: int) -> int:
     """Number of differing bits between two hashes."""
     return bin(a ^ b).count("1")

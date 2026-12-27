@@ -4,12 +4,38 @@ from __future__ import annotations
 
 import pytest
 
-from spmanager.duplicates import cluster_duplicates, dhash_from_gray, hamming_distance
+from spmanager.duplicates import (
+    cluster_duplicates,
+    dhash_from_gray,
+    from_signed64,
+    hamming_distance,
+    to_signed64,
+)
 
 
 def gradient_frame(step: int = 1) -> bytes:
     """Deterministic 9x8 grayscale frame with horizontal gradient."""
     return bytes((row * 9 + col) * step % 256 for row in range(8) for col in range(9))
+
+
+class TestSigned64Conversion:
+    def test_small_value_unchanged(self):
+        assert to_signed64(12345) == 12345
+
+    def test_top_bit_becomes_negative(self):
+        assert to_signed64(1 << 63) == -(1 << 63)
+
+    def test_max_value_roundtrip(self):
+        big = (1 << 64) - 1
+        assert from_signed64(to_signed64(big)) == big
+
+    def test_all_values_roundtrip(self):
+        for value in (0, 1, 1 << 62, (1 << 63) - 1, 1 << 63, (1 << 64) - 1):
+            assert from_signed64(to_signed64(value)) == value
+
+    def test_signed_stays_in_sqlite_range(self):
+        signed = to_signed64((1 << 64) - 1)
+        assert -(1 << 63) <= signed <= (1 << 63) - 1
 
 
 class TestDhash:

@@ -130,6 +130,20 @@ class TestDhashStorage:
         self._add_item(store, "a")
         assert store.get_all_hashes() == {}
 
+    def test_high_bit_hash_roundtrip(self, store):
+        # Hashes with the top bit set exceed SQLite's signed INTEGER range;
+        # they must survive a save/load roundtrip unchanged.
+        self._add_item(store, "a")
+        big = (1 << 64) - 1
+        store.save_dhash("a", big)
+        assert store.get_all_hashes() == {"a": big}
+
+    def test_top_bit_hash_roundtrip(self, store):
+        self._add_item(store, "a")
+        top = 1 << 63
+        store.save_dhash("a", top)
+        assert store.get_all_hashes() == {"a": top}
+
     def test_replace_duplicate_groups_roundtrip(self, store):
         groups = [("a", ["a", "b"]), ("c", ["c", "d", "e"])]
         store.replace_duplicate_groups(groups)
