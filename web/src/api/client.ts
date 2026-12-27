@@ -2,6 +2,7 @@
 
 import type {
   BrowseResult,
+  CompressEstimate,
   CompressResult,
   ItemDetail,
   ItemListResponse,
@@ -135,16 +136,7 @@ export class ApiClient {
   }
 
   /** Estimate WebP compression for an image item. */
-  compressEstimate(
-    itemId: string
-  ): Promise<{
-    current_format: string;
-    current_size: number;
-    estimated_format: string;
-    estimated_size: number;
-    compression_ratio: number;
-    savings_bytes: number;
-  }> {
+  compressEstimate(itemId: string): Promise<CompressEstimate> {
     return this.request(
       "GET",
       `/api/items/${encodeURIComponent(itemId)}/compress-estimate`
@@ -185,6 +177,11 @@ export class ApiClient {
   startScan(lang?: string): Promise<{ started: boolean }> {
     const query = lang ? `?lang=${encodeURIComponent(lang)}` : "";
     return this.request("POST", `/api/scan${query}`);
+  }
+
+  /** Discard all stored scan results (used when switching source folders). */
+  resetScan(): Promise<{ cleared: boolean; removed: number }> {
+    return this.request("POST", "/api/scan/reset");
   }
 
   getScanStatus(): Promise<ScanStatus> {

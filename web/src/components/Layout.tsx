@@ -20,7 +20,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { type ApiClient } from "../api/client";
 import { LOCALES, useI18n } from "../i18n";
 
-export type ViewName = "dashboard" | "browser" | "item" | "settings" | "logs";
+export type ViewName = "dashboard" | "browser" | "compress" | "item" | "settings" | "logs";
 
 interface LayoutProps {
   client: ApiClient;
@@ -61,12 +61,14 @@ export default function Layout({
   }, [client]);
   const tabIndex =
     activeView === "logs"
-      ? 3
+      ? 4
       : activeView === "settings"
-        ? 2
-        : activeView === "browser" || activeView === "item"
-          ? 1
-          : 0;
+        ? 3
+        : activeView === "compress"
+          ? 2
+          : activeView === "browser" || activeView === "item"
+            ? 1
+            : 0;
 
   return (
     <Box sx={{ minHeight: "100vh", bgcolor: "background.default" }}>
@@ -145,12 +147,13 @@ export default function Layout({
           scrollButtons="auto"
           allowScrollButtonsMobile
           onChange={(_, index: number) => {
-            const views: ViewName[] = ["dashboard", "browser", "settings", "logs"];
+            const views: ViewName[] = ["dashboard", "browser", "compress", "settings", "logs"];
             onNavigate(views[index]);
           }}
         >
           <Tab label={t("navDashboard")} />
           <Tab label={t("navBrowser")} />
+          <Tab label={t("navCompress")} />
           <Tab label={t("navSettings")} />
           <Tab label={t("navLogs")} />
         </Tabs>

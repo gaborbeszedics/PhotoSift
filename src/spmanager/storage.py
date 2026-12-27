@@ -186,6 +186,22 @@ class ScanStore:
         self._conn.commit()
         return True
 
+    def clear_all(self) -> int:
+        """Remove every stored item and all dependent analysis rows. Returns count removed.
+
+        Used when the user switches to a different source folder so that results from
+        the previous folder do not linger in the overview. ``check_results`` and
+        ``item_scores`` cascade from ``items``; the semantic cache and duplicate-group
+        snapshots are cleared explicitly.
+        """
+        rows = self._conn.query_all("SELECT COUNT(*) AS n FROM items")
+        removed = int(rows[0]["n"]) if rows else 0
+        self._conn.execute("DELETE FROM items")
+        self._conn.execute("DELETE FROM semantic_cache")
+        self._conn.execute("DELETE FROM duplicate_groups")
+        self._conn.commit()
+        return removed
+
     # -- check results ----------------------------------------------------
 
     def save_check_result(

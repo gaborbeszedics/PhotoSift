@@ -27,6 +27,7 @@ from ..scanner import ScanEvent, ScanReport
 from ..storage import REVIEW_STATUSES, ScanStore
 from ..version import BUILD, BUILD_TIME, VERSION
 from ..vision.client import VisionClient, VisionConfig
+from ..webp_meta import inherit_metadata
 from .auth import AuthStore
 from .export import build_csv_export
 from .http import ApiError, Request, Response
@@ -273,6 +274,7 @@ class App:
         add("POST", "/api/scan", self._scan_start)
         add("GET", "/api/scan/status", self._scan_status)
         add("GET", "/api/scan/events", self._scan_events)
+        add("POST", "/api/scan/reset", self._scan_reset)
         add("GET", "/api/settings", self._get_settings)
         add("PUT", "/api/settings", self._put_settings)
         add("POST", "/api/settings/dsm/test", self._test_dsm)
@@ -595,6 +597,11 @@ class App:
             out_path.unlink(missing_ok=True)
             raise ApiError(422, "FFmpeg could not convert the image to WebP")
 
+        # Preserve the original capture date and Exif so Synology Photos does not
+        # treat the new WebP as a fresh (today-dated) file. Best-effort: a
+        # metadata failure must never break the compression itself.
+        inherit_metadata(file_path, out_path)
+
         original_size = file_path.stat().st_size
         compressed_size = out_path.stat().st_size
         ratio = 1 - (compressed_size / original_size) if original_size > 0 else 0
@@ -695,6 +702,16 @@ class App:
 
     def _scan_events(self, request: Request, params: dict[str, str]) -> Response:
         return Response.sse(self.scan_service.subscribe())
+
+    def _scan_reset(self, request: Request, params: dict[str, str]) -> Response:
+        """Discard all stored scan results (used when switching source folders).
+
+        Refuses while a scan is running so the store is not mutated mid-analysis.
+        """
+        if self.scan_service.status()["state"] == "running":
+            raise ApiError(409, "a scan is already running")
+        removed = self._scan_store.clear_all()
+        return Response.json({"cleared": True, "removed": removed})
 
     # -- settings ---------------------------------------------------------------------
 

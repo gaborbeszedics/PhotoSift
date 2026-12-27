@@ -99,6 +99,16 @@ describe("ApiClient", () => {
     expect(fetchMock.mock.calls[0][0]).toBe("/api/scan");
   });
 
+  it("posts to the scan reset endpoint", async () => {
+    const fetchMock = mockFetch({ body: { cleared: true, removed: 3 } });
+    const client = new ApiClient();
+    const result = await client.resetScan();
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/scan/reset");
+    expect(init.method).toBe("POST");
+    expect(result).toEqual({ cleared: true, removed: 3 });
+  });
+
   it("exports CSV as a blob with the auth header and category filter", async () => {
     const blob = new Blob(["a,b\n1,2\n"], { type: "text/csv" });
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => ({

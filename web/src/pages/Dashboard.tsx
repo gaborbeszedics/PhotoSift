@@ -100,6 +100,13 @@ export default function Dashboard({ client, onOpenItem }: DashboardProps) {
 
   const { by_category: byCategory, total_items: totalItems, scan } = stats;
   const report = scan.last_report;
+  // While a scan is running the stored-item count climbs as items are indexed,
+  // which looks like a slowly ticking total. Prefer the inventory total the
+  // scanner announces up front so the full count is visible immediately.
+  const displayTotal =
+    scan.state === "running" && scan.progress?.total != null
+      ? scan.progress.total
+      : totalItems;
 
   return (
     <Box sx={{ display: "grid", gap: 3 }}>
@@ -108,7 +115,7 @@ export default function Dashboard({ client, onOpenItem }: DashboardProps) {
       <Grid container spacing={2}>
         <Grid item xs={6} sm={3}>
           <Paper sx={{ p: 2 }}>
-            <Typography variant="h4">{totalItems}</Typography>
+            <Typography variant="h4">{displayTotal}</Typography>
             <Typography color="text.secondary">{t("totalItems")}</Typography>
           </Paper>
         </Grid>

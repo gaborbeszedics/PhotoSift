@@ -18,6 +18,7 @@ export const en = {
   appTitle: "PhotoSift",
   navDashboard: "Dashboard",
   navBrowser: "Browse",
+  navCompress: "Compress",
   navSettings: "Settings",
   navLogs: "Logs",
   logout: "Sign out",
@@ -63,6 +64,26 @@ export const en = {
   compressing: "Compressing…",
   compressDone: "WebP created: {path} ({size}). The original was kept — delete it separately to free space.",
   compressFailed: "Compression failed.",
+
+  // Compress tab (bulk workspace)
+  compressSelectedCount: "{count} selected",
+  compressSelectAll: "Select all",
+  compressClearSelection: "Clear selection",
+  compressBulkButton: "Compress selected",
+  compressBulkRunning: "Compressing {done}/{total}…",
+  compressBulkDone: "{ok} of {total} compressed.",
+  compressEstimating: "Estimating {done}/{total}…",
+  compressNoItems: "No compressible images found. Run a scan first.",
+  compressFile: "File",
+  compressCurrent: "Current",
+  compressEstimated: "Estimated",
+  compressStatus: "Status",
+  compressEstimateFailed: "Estimate unavailable",
+  compressCompressed: "Compressed",
+  compressTotalSavings: "Estimated savings for selection",
+  compressSummaryDetail:
+    "{counted} of {selected} selected items estimated · {original} → {estimated}",
+
   deleteItem2: "Delete file",
   deleteConfirmTitle: "Delete this file?",
   deleteConfirmText:
@@ -80,6 +101,13 @@ export const en = {
   selectFolder: "Select this folder",
   parentDir: "Up one level",
   emptyFolder: "No readable subfolders here.",
+
+  // Folder switch confirmation
+  folderSwitchConfirmTitle: "Switch source folder?",
+  folderSwitchConfirmBody:
+    "Changing the folder discards all results from the previous scan. Export them first if you need to keep them — cancelling keeps the current folder and its results.",
+  folderSwitchCancel: "Keep current folder",
+  folderSwitchConfirmOk: "Exported, switch folder",
 
   // Browser
   search: "Search path…",
@@ -190,6 +218,7 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   appTitle: "PhotoSift",
   navDashboard: "Áttekintés",
   navBrowser: "Böngészés",
+  navCompress: "Tömörítés",
   navSettings: "Beállítások",
   navLogs: "Logok",
   logout: "Kijelentkezés",
@@ -236,6 +265,26 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   compressing: "Tömörítés…",
   compressDone: "WebP létrehozva: {path} ({size}). Az eredeti megmaradt — a hely felszabadításához töröld külön.",
   compressFailed: "A tömörítés sikertelen.",
+
+  // Compress tab (bulk workspace)
+  compressSelectedCount: "{count} kiválasztva",
+  compressSelectAll: "Összes kijelölése",
+  compressClearSelection: "Kijelölés törlése",
+  compressBulkButton: "Kijelöltek tömörítése",
+  compressBulkRunning: "Tömörítés {done}/{total}…",
+  compressBulkDone: "{total} bből {ok} tömörült.",
+  compressEstimating: "Becslés {done}/{total}…",
+  compressNoItems: "Nem található tömöríthető kép. Futtass előbb vizsgálatot.",
+  compressFile: "Fájl",
+  compressCurrent: "Jelenlegi",
+  compressEstimated: "Becsült",
+  compressStatus: "Állapot",
+  compressEstimateFailed: "A becslés nem érhető el",
+  compressCompressed: "Tömörítve",
+  compressTotalSavings: "Becsült megtakarítás a kijelölésre",
+  compressSummaryDetail:
+    "A kijelöltek közül {counted} becsült · {selected} kiválasztva · {original} → {estimated}",
+
   deleteItem2: "Fájl törlése",
   deleteConfirmTitle: "Törlöd a fájlt?",
   deleteConfirmText:
@@ -253,6 +302,13 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   selectFolder: "A mappa kiválasztása",
   parentDir: "Egy szinttel feljebb",
   emptyFolder: "Nincs olvasható almappa itt.",
+
+  // Folder switch confirmation
+  folderSwitchConfirmTitle: "Forrásmappa cseréje?",
+  folderSwitchConfirmBody:
+    "A mappa váltása törli az előző vizsgálat összes eredményét. Exportáld őket, ha meg akarod tartani — a Mégse esetén a jelenlegi mappa és eredményei megmaradnak.",
+  folderSwitchCancel: "Jelenlegi mappa megtartása",
+  folderSwitchConfirmOk: "Exportáltam, mappa váltása",
 
   // Browser
   search: "Keresés útvonalra…",

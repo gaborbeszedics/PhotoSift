@@ -2,6 +2,11 @@ import {
   Alert,
   Box,
   Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
   FormControlLabel,
   IconButton,
   InputAdornment,
@@ -78,6 +83,10 @@ export default function SettingsPage({ client }: SettingsPageProps) {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  // Folder-switch confirmation: the folder_id as last persisted, and whether a
+  // switch that would discard existing results is awaiting user confirmation.
+  const [originalFolderId, setOriginalFolderId] = useState<string>("");
+  const [pendingFolderSwitch, setPendingFolderSwitch] = useState(false);
 
   useEffect(() => {
     client
@@ -87,15 +96,17 @@ export default function SettingsPage({ client }: SettingsPageProps) {
         const d = (stored["dsm"] ?? {}) as Record<string, unknown>;
         const v = (stored["vision"] ?? {}) as Record<string, unknown>;
         const s = (stored["scoring"] ?? {}) as Record<string, unknown>;
+        const folderId = typeof d["folder_id"] === "string" ? d["folder_id"] : "";
         setDsm({
           host: typeof d["host"] === "string" ? d["host"] : "",
           account: typeof d["account"] === "string" ? d["account"] : "",
           password: typeof d["password"] === "string" ? d["password"] : "",
-          folder_id: typeof d["folder_id"] === "string" ? d["folder_id"] : "",
+          folder_id: folderId,
           https: d["https"] !== false,
           port: d["port"] != null ? String(d["port"]) : "",
           source_type: d["source_type"] === "local" ? "local" : "api",
         });
+        setOriginalFolderId(folderId);
         setVision({
           base_url: typeof v["base_url"] === "string" ? v["base_url"] : "",
           api_key: typeof v["api_key"] === "string" ? v["api_key"] : "",
@@ -116,23 +127,62 @@ export default function SettingsPage({ client }: SettingsPageProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [dsmTest, setDsmTest] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const persistDsm = async () => {
+    await client.saveSettings("dsm", {
+      host: dsm.host,
+      account: dsm.account,
+      password: dsm.password,
+      folder_id: dsm.folder_id,
+      https: dsm.https,
+      port: dsm.port.trim() === "" ? null : Number(dsm.port),
+      source_type: dsm.source_type,
+    });
+    setMessage(t("saved"));
+  };
+
   const saveDsm = async () => {
     setError(null);
     setMessage(null);
+    // Switching between two real source folders discards the previous scan
+    // results, so warn the user (and offer a chance to export first) when
+    // results exist. Initial folder setup (nothing configured before) is not a
+    // "switch" and must not nag.
+    if (originalFolderId !== "" && dsm.folder_id !== originalFolderId) {
+      try {
+        const stats = await client.getStats();
+        if ((stats.total_items ?? 0) > 0) {
+          setPendingFolderSwitch(true);
+          return;
+        }
+      } catch {
+        // If the result count cannot be determined, fall through to a plain save.
+      }
+    }
     try {
-      await client.saveSettings("dsm", {
-        host: dsm.host,
-        account: dsm.account,
-        password: dsm.password,
-        folder_id: dsm.folder_id,
-        https: dsm.https,
-        port: dsm.port.trim() === "" ? null : Number(dsm.port),
-        source_type: dsm.source_type,
-      });
-      setMessage(t("saved"));
+      await persistDsm();
+      setOriginalFolderId(dsm.folder_id);
     } catch (err) {
       setError(String(err));
     }
+  };
+
+  const confirmFolderSwitch = async () => {
+    setPendingFolderSwitch(false);
+    setError(null);
+    setMessage(null);
+    try {
+      await client.resetScan();
+      await persistDsm();
+      setOriginalFolderId(dsm.folder_id);
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
+  const cancelFolderSwitch = () => {
+    setPendingFolderSwitch(false);
+    // Revert to the previously persisted folder so nothing changes.
+    setDsm((current) => ({ ...current, folder_id: originalFolderId }));
   };
 
   const testDsmConnection = async () => {
@@ -503,6 +553,19 @@ export default function SettingsPage({ client }: SettingsPageProps) {
           setPickerOpen(false);
         }}
       />
+
+      <Dialog open={pendingFolderSwitch} onClose={cancelFolderSwitch}>
+        <DialogTitle>{t("folderSwitchConfirmTitle")}</DialogTitle>
+        <DialogContent>
+          <DialogContentText>{t("folderSwitchConfirmBody")}</DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={cancelFolderSwitch}>{t("folderSwitchCancel")}</Button>
+          <Button onClick={confirmFolderSwitch} variant="contained" color="warning">
+            {t("folderSwitchConfirmOk")}
+          </Button>
+        </DialogActions>
+      </Dialog>
       </Box>
     </Box>
   );

@@ -61,6 +61,16 @@ export interface CompressResult {
   savings_bytes: number;
 }
 
+/** Result of a WebP compression estimate (GET /api/items/{id}/compress-estimate). */
+export interface CompressEstimate {
+  current_format: string;
+  current_size: number;
+  estimated_format: string;
+  estimated_size: number;
+  compression_ratio: number;
+  savings_bytes: number;
+}
+
 /** One selectable directory in the folder picker (GET /api/fs/browse). */
 export interface DirEntry {
   name: string;

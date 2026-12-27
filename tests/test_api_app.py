@@ -707,6 +707,36 @@ class TestScanEndpoints:
         first = next(response.stream)  # snapshot even when idle
         assert first.startswith(b"event: status")
 
+    def test_reset_requires_auth(self, env):
+        seed_item(env.scan_store, "a")
+        response = post(env.app, "/api/scan/reset")
+        assert response.status == 401
+
+    def test_reset_clears_all_results(self, env):
+        token = setup_admin(env.app)
+        seed_item(env.scan_store, "a", category="keep")
+        seed_item(env.scan_store, "b", category="discard-candidate")
+        env.scan_store.save_check_result("a", "blur", True, 0.9)
+        env.scan_store.save_semantic_cache("a", "{}")
+        assert env.scan_store.count_items() == 2
+        response = post(env.app, "/api/scan/reset", token=token)
+        assert response.status == 200
+        body = json.loads(response.body)
+        assert body == {"cleared": True, "removed": 2}
+        assert env.scan_store.count_items() == 0
+        assert env.scan_store.get_check_results("a") == []
+        assert env.scan_store.get_semantic_cache("a") is None
+
+    def test_reset_while_running_409(self, env):
+        blocking = BlockingScanner()
+        env.app.scan_service._factory = lambda: blocking  # noqa: SLF001 — test wiring
+        token = setup_admin(env.app)
+        assert post(env.app, "/api/scan", token=token).status == 202
+        assert blocking.started.wait(timeout=5)
+        assert post(env.app, "/api/scan/reset", token=token).status == 409
+        blocking.release.set()
+        wait_for_scan(env.app)
+
 
 class TestSettingsEndpoints:
     def test_put_and_get_roundtrip(self, env):

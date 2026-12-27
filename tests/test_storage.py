@@ -94,6 +94,31 @@ def test_deleting_item_cascades_check_results(store):
     assert store.get_check_results("i1") == []
 
 
+def test_clear_all_removes_everything(store):
+    for i in ("a", "b"):
+        item = make_item(i)
+        store.upsert_item(
+            item.item_id, item.path, item.media_type, item.size_bytes, item.modified_at
+        )
+    store.save_check_result("a", "blur", True, 0.9)
+    store.save_item_score("a", 0.8, "keep", None)
+    store.save_semantic_cache("a", "{}")
+    store.replace_duplicate_groups([("a", ["a", "b"])])
+    assert store.count_items() == 2
+
+    removed = store.clear_all()
+
+    assert removed == 2
+    assert store.count_items() == 0
+    assert store.get_check_results("a") == []
+    assert store.get_semantic_cache("a") is None
+    assert store.get_duplicate_groups() == []
+
+
+def test_clear_all_empty_store_returns_zero(store):
+    assert store.clear_all() == 0
+
+
 def test_video_item_stores_duration(store):
     item = make_item("v1", media_type=MediaType.VIDEO, duration_seconds=12.5)
     store.upsert_item(

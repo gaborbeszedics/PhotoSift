@@ -4,6 +4,7 @@ import { ApiClient, TOKEN_STORAGE_KEY } from "./api/client";
 import Layout, { type ViewName } from "./components/Layout";
 import AuthGate from "./pages/AuthGate";
 import Browser from "./pages/Browser";
+import CompressPage from "./pages/CompressPage";
 import Dashboard from "./pages/Dashboard";
 import ItemDetail from "./pages/ItemDetail";
 import LogsPage from "./pages/LogsPage";
@@ -72,6 +73,7 @@ export default function App() {
           }
         />
       )}
+      {view.name === "compress" && <CompressPage client={client} />}
       {view.name === "item" && view.itemId && (
         <ItemDetail
           client={client}

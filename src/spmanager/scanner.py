@@ -116,13 +116,24 @@ class IncrementalScanner:
 
         ``progress`` is called after each analyzed item (used by the API layer
         to stream live scan progress over SSE). ``on_event`` receives richer
-        :class:`ScanEvent` updates: a ``scan_start`` event with totals once the
-        pending list is known, per-item ``stage`` events during analysis, and
-        an ``item_done`` event carrying processed/remaining counts and an ETA.
+        :class:`ScanEvent` updates: a ``scan_start`` event with the total item
+        count as soon as the folder is enumerated, per-item ``stage`` events
+        during analysis, and an ``item_done`` event carrying processed/remaining
+        counts and an ETA.
         """
         report = ScanReport()
         items = self._source.list_items()
         report.total_items = len(items)
+
+        # Announce the full inventory right away so the UI can show the total
+        # before the (slower) fingerprint and analysis passes begin. ``remaining``
+        # is a best-effort estimate until pass 1 determines which items are pending;
+        # the per-item events below carry the accurate counts.
+        if on_event is not None:
+            on_event(
+                ScanEvent(type="scan_start", processed=0, remaining=len(items), total=len(items))
+            )
+
         seen_ids: set[str] = set()
 
         # Pass 1: fingerprint check only, so the pending list (and therefore
@@ -152,11 +163,6 @@ class IncrementalScanner:
             else:
                 report.new_items += 1
             pending.append(item)
-
-        if on_event is not None:
-            on_event(
-                ScanEvent(type="scan_start", processed=0, remaining=len(pending), total=len(items))
-            )
 
         # Pass 2: analyze pending items, emitting stage + progress events.
         # With max_workers > 1 the analysis runs in a thread pool (ffprobe /

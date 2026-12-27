@@ -137,3 +137,15 @@ test("export downloads a CSV file", async ({ page }) => {
   ]);
   expect(download.suggestedFilename()).toBe("spmanager-export.csv");
 });
+
+test("compress tab lists compressible images and supports selection", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("tab", { name: "Compress" }).click();
+  // The demo library has five JPG photos; the MP4 clip is not compressible.
+  await expect(page.getByText("/photos/demo/sunset-beach.jpg")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("/photos/demo/accidental-clip.mp4")).toHaveCount(0);
+  // Selecting everything updates the counter and renders the savings summary.
+  await page.getByRole("button", { name: "Select all" }).click();
+  await expect(page.getByText("5 selected", { exact: true })).toBeVisible();
+  await expect(page.getByText("Estimated savings for selection")).toBeVisible();
+});

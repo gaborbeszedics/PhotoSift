@@ -331,6 +331,17 @@ class TestScanEvents:
         assert starts[0].remaining == 2
         assert starts[0].processed == 0
 
+    def test_scan_start_precedes_analysis_events(self, media_source, store):
+        # The total must be announced before any per-item work begins so the UI
+        # can show the full inventory immediately.
+        media_source.set_items([make_item("a"), make_item("b")])
+        scanner = IncrementalScanner(media_source, store)
+        events = []
+        scanner.scan(on_event=events.append)
+        assert events[0].type == "scan_start"
+        first_analysis = next(i for i, e in enumerate(events) if e.type in ("stage", "item_done"))
+        assert events.index(events[0]) < first_analysis
+
     def test_scan_start_reports_only_pending(self, media_source, store):
         media_source.set_items([make_item("a")])
         scanner = IncrementalScanner(media_source, store)
@@ -338,9 +349,13 @@ class TestScanEvents:
         events = []
         media_source.set_items([make_item("a"), make_item("b")])
         scanner.scan(on_event=events.append)
+        # scan_start now fires as soon as the folder is enumerated, so it reports
+        # the full inventory (total == 2). Only the new item is actually analyzed,
+        # which the item_done events reflect.
         start = next(e for e in events if e.type == "scan_start")
         assert start.total == 2
-        assert start.remaining == 1  # only the new item is pending
+        done = [e for e in events if e.type == "item_done"]
+        assert len(done) == 1  # only the new item "b" needed analysis
 
     def test_stage_events_emitted_in_order(self, media_source, store):
         media_source.set_items([make_item("a")])
