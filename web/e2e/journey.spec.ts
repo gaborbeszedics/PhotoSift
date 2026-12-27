@@ -103,10 +103,12 @@ test("DSM connection settings save shows a confirmation", async ({ page }) => {
   await dsmCard.getByLabel("Photos folder ID").fill("album-42");
   await dsmCard.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Settings saved.")).toBeVisible({ timeout: 10_000 });
-  // Reload: the password comes back masked, other fields persist.
+  // Reload: the password comes back in clear text (revealed via the eye toggle),
+  // other fields persist.
   await page.reload();
   await page.getByRole("tab", { name: "Settings" }).click();
   await expect(dsmCard.getByLabel("NAS host or address")).toHaveValue("192.168.55.99");
+  await expect(dsmCard.getByRole("textbox", { name: "Password" })).toHaveValue("secret-password");
   await expect(dsmCard.getByLabel("Photos folder ID")).toHaveValue("album-42");
 });
 

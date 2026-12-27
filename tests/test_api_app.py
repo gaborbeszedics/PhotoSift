@@ -331,13 +331,13 @@ class TestSettingsEndpoints:
         payload = json.loads(get(env.app, "/api/settings", token=token).body)
         assert payload["settings"]["vision"] == {"model": "m1"}
 
-    def test_api_key_masked_on_read(self, env):
+    def test_api_key_returned_on_read(self, env):
         token = setup_admin(env.app)
         put(env.app, "/api/settings", {"vision": {"api_key": "secret"}}, token=token)
         payload = json.loads(get(env.app, "/api/settings", token=token).body)
-        assert payload["settings"]["vision"]["api_key"] == MASKED
+        assert payload["settings"]["vision"]["api_key"] == "secret"
 
-    def test_masked_key_preserved_on_write(self, env):
+    def test_legacy_masked_key_preserved_on_write(self, env):
         token = setup_admin(env.app)
         put(env.app, "/api/settings", {"vision": {"api_key": "secret"}}, token=token)
         put(env.app, "/api/settings", {"vision": {"api_key": MASKED, "model": "m2"}}, token=token)
@@ -359,7 +359,7 @@ class TestSettingsEndpoints:
         stored = env.settings_store.get("dsm")
         assert stored == payload
 
-    def test_dsm_password_masked_on_read(self, env):
+    def test_dsm_password_returned_on_read(self, env):
         token = setup_admin(env.app)
         put(
             env.app,
@@ -368,9 +368,9 @@ class TestSettingsEndpoints:
             token=token,
         )
         payload = json.loads(get(env.app, "/api/settings", token=token).body)
-        assert payload["settings"]["dsm"]["password"] == MASKED
+        assert payload["settings"]["dsm"]["password"] == "hunter2"
 
-    def test_masked_dsm_password_preserved_on_write(self, env):
+    def test_legacy_masked_dsm_password_preserved_on_write(self, env):
         token = setup_admin(env.app)
         put(env.app, "/api/settings", {"dsm": {"password": "hunter2"}}, token=token)
         put(

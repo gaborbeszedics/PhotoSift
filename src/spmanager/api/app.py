@@ -32,12 +32,14 @@ logger = logging.getLogger(__name__)
 PUBLIC_PATHS = frozenset({"/api/health", "/api/auth/status", "/api/auth/login"})
 
 #: Sentinel returned in place of real secrets; PUT keeps the stored value when seen.
+#: Legacy: GET now returns real values so the UI can reveal them on demand; the
+#: sentinel is still accepted on PUT so older clients keep working.
 MASKED = "__masked__"
 
 #: Settings sections accepted by ``PUT /api/settings``.
 SETTINGS_SECTIONS = ("vision", "scoring", "dsm")
 
-#: Sections whose secret field is masked in GET responses and preserved on PUT.
+#: Sections carrying secret fields (kept for validation and legacy mask handling).
 SECRET_FIELDS: dict[str, str] = {"vision": "api_key", "dsm": "password"}
 
 
@@ -373,16 +375,17 @@ class App:
 
     # -- settings ---------------------------------------------------------------------
 
-    def _masked_settings(self) -> dict[str, Any]:
-        data = self._settings.all()
-        for section, secret_field in SECRET_FIELDS.items():
-            stored = data.get(section)
-            if isinstance(stored, dict) and stored.get(secret_field):
-                data[section] = {**stored, secret_field: MASKED}
-        return data
+    def _settings_payload(self) -> dict[str, Any]:
+        """Return stored settings with real secret values.
+
+        The service is LAN-only and every endpoint requires an authenticated
+        session, so secrets are returned in clear text; the UI masks them by
+        default and reveals them via the eye toggle.
+        """
+        return self._settings.all()
 
     def _get_settings(self, request: Request, params: dict[str, str]) -> Response:
-        return Response.json({"settings": self._masked_settings()})
+        return Response.json({"settings": self._settings_payload()})
 
     def _put_settings(self, request: Request, params: dict[str, str]) -> Response:
         body = request.json()
@@ -395,13 +398,14 @@ class App:
                 raise ApiError(400, f"settings section {section!r} must be a JSON object")
             secret_field = SECRET_FIELDS.get(section)
             if secret_field is not None and value.get(secret_field) == MASKED:
-                # Client echoed the mask: keep the stored secret untouched.
+                # Legacy client echoed the old mask sentinel: keep the stored
+                # secret untouched instead of overwriting it with the sentinel.
                 existing = self._settings.get(section, {})
                 value = {key: item for key, item in value.items() if key != secret_field}
                 if isinstance(existing, dict) and existing.get(secret_field):
                     value[secret_field] = existing[secret_field]
             self._settings.set(section, value)
-        return Response.json({"settings": self._masked_settings()})
+        return Response.json({"settings": self._settings_payload()})
 
     def _test_dsm(self, request: Request, params: dict[str, str]) -> Response:
         """Validate a DSM connection without persisting anything.
