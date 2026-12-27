@@ -90,11 +90,19 @@ class VisionAnalyzer:
     """
 
     def __init__(
-        self, client: VisionClient, *, cache_get: Any = None, cache_put: Any = None
+        self,
+        client: VisionClient,
+        *,
+        cache_get: Any = None,
+        cache_put: Any = None,
+        response_language: str | None = None,
     ) -> None:
         self._client = client
         self._cache_get = cache_get
         self._cache_put = cache_put
+        #: Language code (e.g. "hu") requested for free-text fields, or None to
+        #: let the model use its default. Resolved from settings at scan time.
+        self._response_language = response_language
 
     def analyze(
         self,
@@ -124,7 +132,7 @@ class VisionAnalyzer:
                 except ValueError:
                     logger.warning("cached analysis for %s is corrupt; re-analyzing", key)
 
-        messages = build_analysis_messages(item, frames_base64)
+        messages = build_analysis_messages(item, frames_base64, language=self._response_language)
         try:
             raw = self._client.chat(messages)
             analysis = parse_analysis_response(raw)

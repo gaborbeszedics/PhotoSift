@@ -127,6 +127,27 @@ def test_scanner_factory_builds_incremental_scanner(tmp_path: Path) -> None:
         settings_store.close()
 
 
+def test_resolve_response_language(tmp_path: Path) -> None:
+    from spmanager.__main__ import _resolve_response_language
+
+    settings_store = SettingsStore(tmp_path / "settings.db")
+    try:
+        # Fixed language wins over the stored locale.
+        assert _resolve_response_language({"response_language": "hu"}, settings_store) == "hu"
+        assert _resolve_response_language({"response_language": "EN"}, settings_store) == "en"
+
+        # "auto" (or missing) falls back to the last reported UI locale.
+        settings_store.set("ui_locale", "hu")
+        assert _resolve_response_language({"response_language": "auto"}, settings_store) == "hu"
+        assert _resolve_response_language({}, settings_store) == "hu"
+
+        # Unknown locale or no preference at all -> None (model default).
+        settings_store.set("ui_locale", "klingon")
+        assert _resolve_response_language({"response_language": "auto"}, settings_store) is None
+    finally:
+        settings_store.close()
+
+
 def test_scanner_factory_uses_dsm_settings_from_store(tmp_path: Path) -> None:
     """A complete ``dsm`` section in the settings store enables scanning even
     when no environment variables are set."""

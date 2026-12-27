@@ -17,9 +17,11 @@ import {
 import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
+import FolderIcon from "@mui/icons-material/Folder";
 import { useEffect, useState } from "react";
 
 import type { ApiClient } from "../api/client";
+import FolderPicker from "../components/FolderPicker";
 import { useI18n } from "../i18n";
 
 interface SettingsPageProps {
@@ -40,6 +42,7 @@ interface VisionForm {
   base_url: string;
   api_key: string;
   model: string;
+  response_language: string;
 }
 
 interface ScoringForm {
@@ -60,7 +63,12 @@ export default function SettingsPage({ client }: SettingsPageProps) {
     port: "",
     source_type: "api",
   });
-  const [vision, setVision] = useState<VisionForm>({ base_url: "", api_key: "", model: "" });
+  const [vision, setVision] = useState<VisionForm>({
+    base_url: "",
+    api_key: "",
+    model: "",
+    response_language: "auto",
+  });
   const [scoring, setScoring] = useState<ScoringForm>({
     keep_threshold: "0.65",
     review_threshold: "0.40",
@@ -69,6 +77,7 @@ export default function SettingsPage({ client }: SettingsPageProps) {
   });
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   useEffect(() => {
     client
@@ -91,6 +100,8 @@ export default function SettingsPage({ client }: SettingsPageProps) {
           base_url: typeof v["base_url"] === "string" ? v["base_url"] : "",
           api_key: typeof v["api_key"] === "string" ? v["api_key"] : "",
           model: typeof v["model"] === "string" ? v["model"] : "",
+          response_language:
+            typeof v["response_language"] === "string" ? v["response_language"] : "auto",
         });
         setScoring({
           keep_threshold: String(s["keep_threshold"] ?? "0.65"),
@@ -156,6 +167,7 @@ export default function SettingsPage({ client }: SettingsPageProps) {
         base_url: vision.base_url,
         api_key: vision.api_key,
         model: vision.model,
+        response_language: vision.response_language,
       });
       setMessage(t("saved"));
     } catch (err) {
@@ -288,6 +300,25 @@ export default function SettingsPage({ client }: SettingsPageProps) {
             onChange={(e) => setDsm({ ...dsm, folder_id: e.target.value })}
             placeholder={dsm.source_type === "local" ? "/volume1/photo" : undefined}
             fullWidth
+            InputProps={
+              dsm.source_type === "local"
+                ? {
+                    endAdornment: (
+                      <InputAdornment position="end">
+                        <Tooltip title={t("browseFolder")} arrow>
+                          <IconButton
+                            aria-label={t("browseFolder")}
+                            edge="end"
+                            onClick={() => setPickerOpen(true)}
+                          >
+                            <FolderIcon />
+                          </IconButton>
+                        </Tooltip>
+                      </InputAdornment>
+                    ),
+                  }
+                : undefined
+            }
           />
           {dsm.source_type === "api" && (
             <>
@@ -344,6 +375,18 @@ export default function SettingsPage({ client }: SettingsPageProps) {
             onChange={(e) => setVision({ ...vision, model: e.target.value })}
             fullWidth
           />
+          <TextField
+            select
+            label={t("aiResponseLanguage")}
+            helperText={t("aiResponseLanguageHelp")}
+            value={vision.response_language}
+            onChange={(e) => setVision({ ...vision, response_language: e.target.value })}
+            fullWidth
+          >
+            <MenuItem value="auto">{t("aiLangAuto")}</MenuItem>
+            <MenuItem value="en">English</MenuItem>
+            <MenuItem value="hu">Magyar</MenuItem>
+          </TextField>
           {visionTest && (
             <Alert severity={visionTest.ok ? "success" : "error"}>{visionTest.text}</Alert>
           )}
@@ -449,6 +492,17 @@ export default function SettingsPage({ client }: SettingsPageProps) {
           </Button>
         </Box>
       </Paper>
+
+      <FolderPicker
+        client={client}
+        open={pickerOpen}
+        initialPath={dsm.folder_id || "/"}
+        onClose={() => setPickerOpen(false)}
+        onSelect={(path) => {
+          setDsm({ ...dsm, folder_id: path });
+          setPickerOpen(false);
+        }}
+      />
       </Box>
     </Box>
   );

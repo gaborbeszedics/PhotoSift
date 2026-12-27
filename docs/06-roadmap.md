@@ -124,8 +124,8 @@ Delivered after the first successful NAS deployment, driven by real-library usag
       using a `ThreadPoolExecutor`; worker count configurable via `scoring.scan_workers`
       (1–32, default 4) with a Settings slider.
 - [x] **Review queue on the dashboard** — lazy-loading thumbnail cards for items awaiting a
-      human decision, with score bars, category chips, view-media and delete-placeholder
-      buttons; real offset-based pagination (fixed an infinite-request loop found in testing).
+      human decision, with score bars, category chips, view-media and delete buttons; real
+      offset-based pagination (fixed an infinite-request loop found in testing).
 - [x] **Thumbnail endpoint** — `GET /api/items/{id}/thumbnail` extracts JPEG preview frames
       on demand via FFmpeg; query-token auth for `<img>` tags.
 - [x] **Full-screen media viewer** — `GET /api/items/{id}/file` serves original images/videos;
@@ -138,6 +138,12 @@ Delivered after the first successful NAS deployment, driven by real-library usag
 - [x] **Thread-safety hardening** — `LockedConnection.query_one/query_all` hold the lock across
       execute+fetch, fixing a cursor race exposed by concurrent UI requests.
 - [x] **Settings layout** — full-width two-column card grid on wide screens.
+- [x] **Guarded destructive operations** — real WebP compression (`POST /api/items/{id}/compress`)
+      and permanent deletion (`DELETE /api/items/{id}`), each behind a write-permission probe and a
+      confirmation dialog; plus a visual folder picker (`GET /api/fs/browse`) for the local-folder
+      setting.
+- [x] **Localized AI output** — vision descriptions/tags follow the interface language, with an
+      `Auto` / `English` / `Magyar` selector in Settings → *Vision endpoint*.
 - **Exit criteria:** all gates green (backend 90% coverage, ruff/mypy strict, frontend
   typecheck/unit/build/E2E); feature set documented in [docs/features.md](features.md). ✅
 
@@ -156,7 +162,8 @@ Delivered after the first successful NAS deployment, driven by real-library usag
 ## Working agreements
 
 - Every phase updates [05-open-questions.md](05-open-questions.md) and adds ADRs for decisions.
-- No destructive operations anywhere in the codebase — enforced by design and review.
+- Destructive operations (WebP compression, deletion) are allowed only as explicit, human-confirmed
+  actions gated by a write-permission probe; scanning stays read-only. Enforced by design and review.
 - Public repository hygiene: no environment-specific values, secrets, or personal identifiers.
 - **Tests are mandatory with every implementation step** — no code lands without its test suite;
   comprehensive coverage is a phase exit criterion (unit + integration for backend, Playwright

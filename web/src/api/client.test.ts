@@ -84,6 +84,21 @@ describe("ApiClient", () => {
     expect(JSON.parse(init.body as string)).toEqual({ vision: { model: "m1" } });
   });
 
+  it("passes the interface locale to startScan when provided", async () => {
+    const fetchMock = mockFetch({ body: { started: true } });
+    const client = new ApiClient();
+    await client.startScan("hu");
+    const url = fetchMock.mock.calls[0][0] as string;
+    expect(url).toContain("/api/scan?lang=hu");
+  });
+
+  it("omits the lang query when startScan has no locale", async () => {
+    const fetchMock = mockFetch({ body: { started: true } });
+    const client = new ApiClient();
+    await client.startScan();
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/scan");
+  });
+
   it("exports CSV as a blob with the auth header and category filter", async () => {
     const blob = new Blob(["a,b\n1,2\n"], { type: "text/csv" });
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => ({

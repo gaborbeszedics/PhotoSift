@@ -1,4 +1,5 @@
 import {
+  Alert,
   Box,
   Button,
   Card,
@@ -14,6 +15,7 @@ import {
   IconButton,
   LinearProgress,
   Paper,
+  Snackbar,
   Typography,
 } from "@mui/material";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
@@ -49,7 +51,24 @@ export default function ReviewQueue({ client, onOpenItem }: ReviewQueueProps) {
   const [items, setItems] = useState<ItemRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ItemRow | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [snack, setSnack] = useState<{ ok: boolean; text: string } | null>(null);
   const [viewingItem, setViewingItem] = useState<ItemRow | null>(null);
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await client.deleteItem(deleteTarget.item_id);
+      setItems((prev) => prev.filter((i) => i.item_id !== deleteTarget.item_id));
+      setDeleteTarget(null);
+      setSnack({ ok: true, text: t("deleteDone") });
+    } catch (err) {
+      setSnack({ ok: false, text: `${t("deleteFailed")} ${String(err)}` });
+    } finally {
+      setDeleting(false);
+    }
+  };
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   // Per-category pagination state lives in refs so loadMore stays stable and
   // never re-fetches a page it already consumed (infinite request loop).
@@ -247,16 +266,40 @@ export default function ReviewQueue({ client, onOpenItem }: ReviewQueueProps) {
       />
 
       <Dialog open={deleteTarget !== null} onClose={() => setDeleteTarget(null)}>
-        <DialogTitle>{t("deleteItem")}</DialogTitle>
+        <DialogTitle>{t("deleteConfirmTitle")}</DialogTitle>
         <DialogContent>
-          <DialogContentText>{t("deleteNotImplemented")}</DialogContentText>
+          <DialogContentText>{t("deleteConfirmText")}</DialogContentText>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDeleteTarget(null)} variant="contained">
+          <Button onClick={() => setDeleteTarget(null)} disabled={deleting}>
             {t("close")}
+          </Button>
+          <Button
+            onClick={handleDelete}
+            disabled={deleting}
+            variant="contained"
+            color="error"
+          >
+            {deleting ? t("deleting") : t("deleteConfirmAction")}
           </Button>
         </DialogActions>
       </Dialog>
+
+      <Snackbar
+        open={snack !== null}
+        autoHideDuration={4000}
+        onClose={() => setSnack(null)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+      >
+        <Alert
+          onClose={() => setSnack(null)}
+          severity={snack?.ok ? "success" : "error"}
+          variant="filled"
+          sx={{ width: "100%" }}
+        >
+          {snack?.text}
+        </Alert>
+      </Snackbar>
     </Paper>
   );
 }

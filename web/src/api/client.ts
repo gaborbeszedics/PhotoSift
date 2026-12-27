@@ -1,6 +1,8 @@
 /** Typed fetch wrapper for the PhotoSift backend API. */
 
 import type {
+  BrowseResult,
+  CompressResult,
   ItemDetail,
   ItemListResponse,
   ReviewStatus,
@@ -142,6 +144,25 @@ export class ApiClient {
     );
   }
 
+  /** Actually compress an image to WebP (written alongside the original). */
+  compressItem(itemId: string): Promise<CompressResult> {
+    return this.request(
+      "POST",
+      `/api/items/${encodeURIComponent(itemId)}/compress`
+    );
+  }
+
+  /** Permanently delete an item's file and database rows. */
+  deleteItem(itemId: string): Promise<{ ok: boolean; deleted: string }> {
+    return this.request("DELETE", `/api/items/${encodeURIComponent(itemId)}`);
+  }
+
+  /** List readable subdirectories for the visual folder picker. */
+  browseDir(path: string): Promise<BrowseResult> {
+    const params = new URLSearchParams({ path });
+    return this.request("GET", `/api/fs/browse?${params.toString()}`);
+  }
+
   setReview(itemId: string, status: ReviewStatus): Promise<{ ok: boolean }> {
     return this.request("PUT", `/api/items/${encodeURIComponent(itemId)}/review`, {
       status,
@@ -154,8 +175,9 @@ export class ApiClient {
     return this.request("GET", "/api/stats");
   }
 
-  startScan(): Promise<{ started: boolean }> {
-    return this.request("POST", "/api/scan");
+  startScan(lang?: string): Promise<{ started: boolean }> {
+    const query = lang ? `?lang=${encodeURIComponent(lang)}` : "";
+    return this.request("POST", `/api/scan${query}`);
   }
 
   getScanStatus(): Promise<ScanStatus> {

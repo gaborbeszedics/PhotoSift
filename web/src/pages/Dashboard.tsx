@@ -46,7 +46,7 @@ function formatDuration(seconds: number): string {
 }
 
 export default function Dashboard({ client, onOpenItem }: DashboardProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -73,7 +73,7 @@ export default function Dashboard({ client, onOpenItem }: DashboardProps) {
 
   const startScan = async () => {
     try {
-      await client.startScan();
+      await client.startScan(locale);
       refresh();
     } catch (err) {
       setError(String(err));

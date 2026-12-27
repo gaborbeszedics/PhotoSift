@@ -42,6 +42,9 @@ shown in the UI with full explanations.
   description, tags, issues, quality and relevance scores.
 - **Per-item cache** — unchanged items are never re-analyzed; corrupt cache entries trigger a
   transparent re-analysis.
+- **Localized output** — the model writes descriptions and tags in the language you pick in
+  Settings → *Vision endpoint* → *AI response language*. `Auto` follows the interface locale sent
+  with each scan, so a Hungarian UI yields Hungarian descriptions; pinning a language overrides it.
 - **Graceful degradation** — if the endpoint is down or returns garbage, scoring falls back to
   technical checks only; scans never fail because of the AI layer.
 
@@ -65,8 +68,8 @@ Local account system: first-run admin setup, PBKDF2-hashed passwords, session to
 - Scan panel: start/stop, live progress bar, ETA, stage indicator, last report summary.
 - **Review queue** — thumbnail cards for every item awaiting a human decision (review +
   discard-candidate categories), lazily loaded while scrolling. Each card shows the score bar,
-  category chip, a **view media** button, and a delete placeholder (deletion is intentionally
-  not implemented — see the privacy guarantee below).
+  category chip, a **view media** button, and a **delete** button that opens a confirmation
+  dialog before permanently removing the file and its analysis record (see safety guarantees).
 - CSV export of the current analysis.
 
 ### Browse
@@ -74,7 +77,8 @@ Local account system: first-run admin setup, PBKDF2-hashed passwords, session to
 - Filterable, paginated table: path search, category filter, review-state filter.
 - Long paths are middle-truncated with the full path in a tooltip; type, category and review
   values are fully translated.
-- Per-row **view media** button opens the full-screen viewer without leaving the list.
+- Per-row **view media** button opens the full-screen viewer without leaving the list, and a
+  per-row **delete** button with the same confirmation flow as the review queue.
 
 ### Item detail
 
@@ -90,11 +94,18 @@ Local account system: first-run admin setup, PBKDF2-hashed passwords, session to
   native player.
 - For images, a **WebP compression estimate** panel shows the current format/size next to the
   estimated WebP size and the savings percentage (computed by an actual FFmpeg conversion).
+- A **Compress** button runs that conversion for real: FFmpeg writes a side-by-side `<name>.webp`
+  next to the original (the original is kept until you delete it separately) and reports the new
+  size and savings. Requires write permission on the media folder (see safety guarantees).
 
 ### Settings
 
-- Synology Photos connection (API or local folder) with connection test.
-- Vision endpoint configuration with model discovery and connection test.
+- Synology Photos connection (API or local folder) with connection test. The local-folder field
+  has a **folder picker** that browses readable directories on the NAS so you can choose a path
+  visually instead of typing it.
+- Vision endpoint configuration with model discovery and connection test, plus an **AI response
+  language** selector: the vision model writes descriptions and tags in the chosen language
+  (`Auto` follows the interface locale, or pin `English` / `Magyar`).
 - Scoring: keep/review thresholds, semantic weight, parallel analysis workers.
 - Two-column card layout on wide screens.
 
@@ -106,8 +117,16 @@ Local account system: first-run admin setup, PBKDF2-hashed passwords, session to
 
 - Items carry a review state (`waiting` / `reviewed` / `ignored`) independent of their score
   category; the review queue only shows items still waiting.
-- **PhotoSift never modifies, moves, or deletes media files.** There is no destructive endpoint
-  by construction; the delete button in the UI explains this and points to File Station.
+- **Destructive operations are opt-in and guarded.** PhotoSift can compress an image to WebP and
+  permanently delete a file, but only when:
+  - the action is explicitly confirmed in the UI (a confirmation dialog for deletion), and
+  - the `sc-photosift` service account has **write permission** on the target folder. Write access
+    is probed with a temporary file before any change; if it is missing the API returns `403` with
+    a clear message instead of failing obscurely.
+- Compression is **non-destructive by default**: it writes a new `.webp` beside the original and
+  never overwrites or removes the source. Deletion is the only operation that removes data, and it
+  also drops the item's analysis rows from the database.
+- Scanning itself remains read-only: it never modifies, moves, or deletes media files.
 
 ## 7. API reference
 
@@ -127,8 +146,11 @@ All endpoints require a session token (`Authorization: Bearer …`); media endpo
 | `GET /api/items/{id}/thumbnail` | On-demand JPEG preview frame (FFmpeg) |
 | `GET /api/items/{id}/file` | Original media file for full-screen viewing |
 | `GET /api/items/{id}/compress-estimate` | WebP compression estimate (images only) |
+| `POST /api/items/{id}/compress` | Run the WebP conversion for real (needs write permission) |
+| `DELETE /api/items/{id}` | Permanently delete the file and its analysis rows (needs write permission) |
+| `GET /api/fs/browse?path=…` | List readable subdirectories for the folder picker |
 | `GET /api/stats` | Category counts for the dashboard |
-| `POST /api/scan` / `GET /api/scan/status` | Start scan / poll status |
+| `POST /api/scan` / `GET /api/scan/status` | Start scan (optional `?lang=` locale) / poll status |
 | `GET /api/scan/events` | SSE stream: progress, ETA, stage events |
 | `GET /api/settings` / `PUT /api/settings` | Read/write settings sections (`dsm`, `vision`, `scoring`) |
 | `POST /api/settings/dsm/test` / `…/vision/test` | Inline connection tests |

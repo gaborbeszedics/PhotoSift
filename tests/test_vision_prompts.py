@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 from spmanager.models import MediaType
-from spmanager.vision.prompts import ANALYSIS_INSTRUCTIONS, build_analysis_messages
+from spmanager.vision.prompts import (
+    ANALYSIS_INSTRUCTIONS,
+    LANGUAGE_NAMES,
+    build_analysis_messages,
+    language_directive,
+)
 from tests.conftest import make_item
 
 
@@ -36,3 +41,41 @@ def test_context_includes_filename_and_duration():
 def test_instructions_mention_required_json_keys():
     for key in ("quality_score", "relevance_score", "description", "tags", "issues"):
         assert key in ANALYSIS_INSTRUCTIONS
+
+
+def test_language_directive_empty_for_unknown_or_missing():
+    assert language_directive(None) == ""
+    assert language_directive("") == ""
+    assert language_directive("klingon") == ""
+
+
+def test_language_directive_names_supported_language():
+    directive = language_directive("hu")
+    assert "Hungarian" in directive
+    assert "description" in directive
+    assert "tags" in directive
+    # JSON keys and the issues enum must stay English.
+    assert "English" in directive
+
+
+def test_build_messages_with_language_appends_directive():
+    item = make_item("a")
+    messages = build_analysis_messages(item, ["Zm9v"], language="hu")
+    system_text = messages[0]["content"]
+    assert system_text.startswith(ANALYSIS_INSTRUCTIONS)
+    assert "Hungarian" in system_text
+    # The first user text part carries the same instructions.
+    first_user_text = messages[1]["content"][0]["text"]
+    assert "Hungarian" in first_user_text
+
+
+def test_build_messages_without_language_is_unchanged():
+    item = make_item("a")
+    messages = build_analysis_messages(item, ["Zm9v"])
+    assert messages[0]["content"] == ANALYSIS_INSTRUCTIONS
+
+
+def test_language_names_cover_ui_locales():
+    # Every locale offered in the web UI must have a prompt language name.
+    for code in ("en", "hu"):
+        assert code in LANGUAGE_NAMES

@@ -1,10 +1,17 @@
 import {
   Alert,
   Box,
+  Button,
   Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
   IconButton,
   MenuItem,
   Paper,
+  Snackbar,
   Table,
   TableBody,
   TableCell,
@@ -16,6 +23,7 @@ import {
 } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import { useCallback, useEffect, useState } from "react";
 
@@ -49,6 +57,25 @@ export default function Browser({ client, onOpenItem }: BrowserProps) {
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [viewingItem, setViewingItem] = useState<ItemRow | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ItemRow | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [snack, setSnack] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await client.deleteItem(deleteTarget.item_id);
+      setItems((prev) => prev.filter((i) => i.item_id !== deleteTarget.item_id));
+      setTotal((prev) => Math.max(0, prev - 1));
+      setDeleteTarget(null);
+      setSnack({ ok: true, text: t("deleteDone") });
+    } catch (err) {
+      setSnack({ ok: false, text: `${t("deleteFailed")} ${String(err)}` });
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const load = useCallback(() => {
     client
@@ -185,6 +212,17 @@ export default function Browser({ client, onOpenItem }: BrowserProps) {
                   >
                     <VisibilityIcon fontSize="small" />
                   </IconButton>
+                  <IconButton
+                    size="small"
+                    aria-label={t("deleteItem")}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDeleteTarget(item);
+                    }}
+                    sx={{ color: "error.main" }}
+                  >
+                    <DeleteOutlineIcon fontSize="small" />
+                  </IconButton>
                 </TableCell>
               </TableRow>
             ))}
@@ -198,6 +236,42 @@ export default function Browser({ client, onOpenItem }: BrowserProps) {
         open={viewingItem !== null}
         onClose={() => setViewingItem(null)}
       />
+
+      <Dialog open={deleteTarget !== null} onClose={() => setDeleteTarget(null)}>
+        <DialogTitle>{t("deleteConfirmTitle")}</DialogTitle>
+        <DialogContent>
+          <DialogContentText>{t("deleteConfirmText")}</DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeleteTarget(null)} disabled={deleting}>
+            {t("close")}
+          </Button>
+          <Button
+            onClick={handleDelete}
+            disabled={deleting}
+            variant="contained"
+            color="error"
+          >
+            {deleting ? t("deleting") : t("deleteConfirmAction")}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Snackbar
+        open={snack !== null}
+        autoHideDuration={4000}
+        onClose={() => setSnack(null)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+      >
+        <Alert
+          onClose={() => setSnack(null)}
+          severity={snack?.ok ? "success" : "error"}
+          variant="filled"
+          sx={{ width: "100%" }}
+        >
+          {snack?.text}
+        </Alert>
+      </Snackbar>
 
       <Box sx={{ display: "flex", alignItems: "center", gap: 1, justifyContent: "flex-end" }}>
         <Typography variant="body2" color="text.secondary">

@@ -58,6 +58,29 @@ export const en = {
   compressionRatio: "Savings",
   compressionUnavailable: "Compression estimate unavailable for this file.",
 
+  // Compression & deletion (write-permission-gated, user-initiated)
+  compress: "Compress to WebP",
+  compressing: "Compressing…",
+  compressDone: "WebP created: {path} ({size}). The original was kept — delete it separately to free space.",
+  compressFailed: "Compression failed.",
+  deleteItem2: "Delete file",
+  deleteConfirmTitle: "Delete this file?",
+  deleteConfirmText:
+    "This permanently removes the file from disk and its analysis record. This cannot be undone. The PhotoSift service account needs write permission on the folder.",
+  deleteConfirmAction: "Delete permanently",
+  deleting: "Deleting…",
+  deleteDone: "File deleted.",
+  deleteFailed: "Deletion failed.",
+  writePermissionHint:
+    "Compression and deletion require write permission on the media folder for the PhotoSift service account (sc-photosift). Grant it before using these features.",
+
+  // Folder picker
+  browseFolder: "Browse…",
+  folderPickerTitle: "Choose a folder",
+  selectFolder: "Select this folder",
+  parentDir: "Up one level",
+  emptyFolder: "No readable subfolders here.",
+
   // Browser
   search: "Search path…",
   allCategories: "All categories",
@@ -134,6 +157,10 @@ export const en = {
   baseUrl: "Base URL",
   apiKey: "API key (optional)",
   model: "Model name",
+  aiResponseLanguage: "AI response language",
+  aiResponseLanguageHelp:
+    "The language the vision model uses for descriptions and tags. \"Auto\" follows the interface language chosen in the menu; pick a fixed language to override it.",
+  aiLangAuto: "Auto — follow interface language",
   scoring: "Scoring",
   keepThreshold: "Keep threshold",
   keepThresholdHelp:
@@ -203,6 +230,29 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   estimatedFormat: "Becsült WebP",
   compressionRatio: "Megtakarítás",
   compressionUnavailable: "A tömörítés becslése nem érhető el ennél a fájlnál.",
+
+  // Compression & deletion (write-permission-gated, user-initiated)
+  compress: "Tömörítés WebP-be",
+  compressing: "Tömörítés…",
+  compressDone: "WebP létrehozva: {path} ({size}). Az eredeti megmaradt — a hely felszabadításához töröld külön.",
+  compressFailed: "A tömörítés sikertelen.",
+  deleteItem2: "Fájl törlése",
+  deleteConfirmTitle: "Törlöd a fájlt?",
+  deleteConfirmText:
+    "Ez véglegesen eltávolítja a fájlt a lemezről és az elemzési rekordját. A művelet nem vonható vissza. A PhotoSift szolgáltatásfióknak írásjogra van szüksége a mappához.",
+  deleteConfirmAction: "Végleges törlés",
+  deleting: "Törlés…",
+  deleteDone: "A fájl törölve.",
+  deleteFailed: "A törlés sikertelen.",
+  writePermissionHint:
+    "A tömörítés és a törlés írásjogot igényel a média mappára a PhotoSift szolgáltatásfióknál (sc-photosift). Engedélyezd ezeket mielőtt használod a funkciókat.",
+
+  // Folder picker
+  browseFolder: "Böngészés…",
+  folderPickerTitle: "Válassz mappát",
+  selectFolder: "A mappa kiválasztása",
+  parentDir: "Egy szinttel feljebb",
+  emptyFolder: "Nincs olvasható almappa itt.",
 
   // Browser
   search: "Keresés útvonalra…",
@@ -280,6 +330,10 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   baseUrl: "Alap URL",
   apiKey: "API kulcs (opcionális)",
   model: "Modell neve",
+  aiResponseLanguage: "AI válasz nyelve",
+  aiResponseLanguageHelp:
+    "Az a nyelv, amelyet a vision modell a leírásokhoz és címkékhez használ. Az „Auto” a menüben kiválasztott felületi nyelvhez igazodik; válassz rögzített nyelvet, ha felül akarod írdni.",
+  aiLangAuto: "Auto – a felület nyelve szerint",
   scoring: "Pontozás",
   keepThreshold: "Megtartási küszöb",
   keepThresholdHelp:

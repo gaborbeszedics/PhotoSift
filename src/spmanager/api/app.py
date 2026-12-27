@@ -20,6 +20,7 @@ from typing import Any, Protocol
 from ..dsm.client import DsmClient, DsmCredentials
 from ..dsm.photos import SynologyPhotosSource
 from ..ffmpeg import CommandRunner, extract_jpeg_frame
+from ..filesystem import FilesystemError, browse_dir, ensure_writable
 from ..local_source import LocalFolderSource
 from ..models import MediaItem
 from ..scanner import ScanEvent, ScanReport
@@ -43,6 +44,9 @@ MASKED = "__masked__"
 
 #: Settings sections accepted by ``PUT /api/settings``.
 SETTINGS_SECTIONS = ("vision", "scoring", "dsm")
+
+#: Image extensions eligible for WebP compression (estimate + actual).
+IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".tif", ".gif"})
 
 #: Sections carrying secret fields (kept for validation and legacy mask handling).
 SECRET_FIELDS: dict[str, str] = {"vision": "api_key", "dsm": "password"}
@@ -251,6 +255,9 @@ class App:
         add("GET", "/api/items/{item_id}/thumbnail", self._get_thumbnail)
         add("GET", "/api/items/{item_id}/file", self._get_file)
         add("GET", "/api/items/{item_id}/compress-estimate", self._get_compress_estimate)
+        add("POST", "/api/items/{item_id}/compress", self._compress_item)
+        add("DELETE", "/api/items/{item_id}", self._delete_item)
+        add("GET", "/api/fs/browse", self._browse_fs)
         add("POST", "/api/auth/logout", self._auth_logout)
         add("GET", "/api/auth/me", self._auth_me)
         add("GET", "/api/items", self._list_items)
@@ -473,8 +480,7 @@ class App:
             raise ApiError(404, "file no longer exists on disk")
 
         ext = file_path.suffix.lower()
-        image_exts = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".tif", ".gif"}
-        if ext not in image_exts:
+        if ext not in IMAGE_EXTS:
             raise ApiError(422, "compression estimate only available for images")
 
         current_size = file_path.stat().st_size
@@ -519,6 +525,113 @@ class App:
         finally:
             Path(tmp_path).unlink(missing_ok=True)
 
+    def _compress_item(self, request: Request, params: dict[str, str]) -> Response:
+        """Convert an image to WebP, written alongside the original (``<name>.webp``).
+
+        This is a user-initiated, write-permission-gated operation: the service
+        user must be able to write into the item's folder. The original file is
+        left untouched — removing it is a separate explicit delete action.
+        """
+        path_str = self._scan_store.get_item_path(params["item_id"])
+        if path_str is None:
+            raise ApiError(404, "item not found")
+        file_path = Path(path_str)
+        if not file_path.is_file():
+            raise ApiError(404, "file no longer exists on disk")
+        ext = file_path.suffix.lower()
+        if ext not in IMAGE_EXTS:
+            raise ApiError(422, "compression only available for images")
+        if self._thumbnail_runner is None:
+            raise ApiError(503, "compression unavailable (no FFmpeg runner)")
+
+        try:
+            ensure_writable(file_path.parent)
+        except FilesystemError as exc:
+            raise ApiError(exc.status, exc.message) from exc
+
+        out_path = file_path.with_suffix(".webp")
+        counter = 1
+        while out_path.exists():
+            out_path = file_path.with_name(f"{file_path.stem}-{counter}.webp")
+            counter += 1
+
+        cmd = [
+            self._ffmpeg_bin,
+            "-y",
+            "-i",
+            str(file_path),
+            "-vcodec",
+            "libwebp",
+            "-quality",
+            "80",
+            str(out_path),
+        ]
+        result = subprocess.run(cmd, capture_output=True, timeout=120)
+        if result.returncode != 0 or not out_path.is_file():
+            out_path.unlink(missing_ok=True)
+            raise ApiError(422, "FFmpeg could not convert the image to WebP")
+
+        original_size = file_path.stat().st_size
+        compressed_size = out_path.stat().st_size
+        ratio = 1 - (compressed_size / original_size) if original_size > 0 else 0
+        return Response.json(
+            {
+                "ok": True,
+                "output_path": str(out_path),
+                "original_size": original_size,
+                "compressed_size": compressed_size,
+                "compression_ratio": round(ratio, 3),
+                "savings_bytes": original_size - compressed_size,
+            }
+        )
+
+    def _delete_item(self, request: Request, params: dict[str, str]) -> Response:
+        """Permanently delete an item's file and its database rows.
+
+        User-initiated and write-permission-gated: unlinking a file requires the
+        service user to have write access to the containing directory. This is the
+        only destructive endpoint; it never runs automatically.
+        """
+        item_id = params["item_id"]
+        path_str = self._scan_store.get_item_path(item_id)
+        if path_str is None:
+            raise ApiError(404, "item not found")
+        file_path = Path(path_str)
+
+        try:
+            ensure_writable(file_path.parent)
+        except FilesystemError as exc:
+            raise ApiError(exc.status, exc.message) from exc
+
+        if file_path.is_file():
+            try:
+                file_path.unlink()
+            except OSError as exc:
+                raise ApiError(500, f"could not delete file: {exc}") from exc
+
+        self._scan_store.delete_item(item_id)
+        return Response.json({"ok": True, "deleted": item_id})
+
+    def _browse_fs(self, request: Request, params: dict[str, str]) -> Response:
+        """List readable subdirectories for the visual folder picker.
+
+        Query param ``path`` (default ``/``) selects the directory to list. Only
+        directories the service user can read are returned; housekeeping folders
+        are filtered out by :func:`browse_dir`.
+        """
+        path_str = request.query.get("path") or "/"
+        try:
+            result = browse_dir(path_str)
+        except FilesystemError as exc:
+            raise ApiError(exc.status, exc.message) from exc
+        return Response.json(
+            {
+                "path": result.path,
+                "parent": result.parent,
+                "dirs": [{"name": d.name, "path": d.path} for d in result.dirs],
+            }
+        )
+
     def _set_review(self, request: Request, params: dict[str, str]) -> Response:
         item_id = params["item_id"]
         if self._scan_store.get_fingerprint(item_id) is None:
@@ -544,6 +657,11 @@ class App:
         )
 
     def _scan_start(self, request: Request, params: dict[str, str]) -> Response:
+        # Remember the interface locale so the vision analyzer can resolve the
+        # "auto" response-language setting (see __main__._resolve_response_language).
+        lang = request.query.get("lang")
+        if isinstance(lang, str) and lang.strip():
+            self._settings.set("ui_locale", lang.strip().lower())
         if not self.scan_service.start():
             raise ApiError(409, "a scan is already running")
         return Response.json({"started": True}, status=202)

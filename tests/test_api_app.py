@@ -113,6 +113,12 @@ def put(app: App, path: str, payload: Any = None, token: str | None = None) -> R
     return app.handle(Request.create("PUT", path, query, headers, body))
 
 
+def delete(app: App, path: str, token: str | None = None) -> Response:
+    path, query = _split(path, "")
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    return app.handle(Request.create("DELETE", path, query, headers))
+
+
 def setup_admin(app: App) -> str:
     response = post(app, "/api/auth/setup", {"username": "admin", "password": "longpassword1"})
     assert response.status == 201
@@ -429,6 +435,142 @@ class TestCompressEstimateEndpoint:
         assert get(env.app, "/api/items/a/compress-estimate", token=token).status == 503
 
 
+class TestCompressEndpoint:
+    """POST /api/items/{id}/compress — write-permission-gated WebP conversion."""
+
+    def _app_with_runner(self, env, runner):
+        from spmanager.api.app import App
+
+        return App(
+            scan_store=env.scan_store,
+            auth_store=env.auth_store,
+            settings_store=env.settings_store,
+            scanner_factory=lambda: FakeScanner(),
+            thumbnail_runner=runner,
+        )
+
+    def _seed_image(self, env, item_id: str, filename: str = "test.jpg") -> Path:
+        item = make_item(item_id)
+        file_path = env.scan_store._db_path.parent / filename
+        file_path.write_bytes(b"\xff\xd8\xff\xe0" + b"x" * 100)
+        env.scan_store.upsert_item(
+            item.item_id, str(file_path), MediaType.PHOTO, item.size_bytes, item.modified_at
+        )
+        return file_path
+
+    def test_unknown_item_404(self, env):
+        token = setup_admin(env.app)
+        app = self._app_with_runner(env, SimpleNamespace(run_bytes=lambda a: (0, b"", b"")))
+        assert post(app, "/api/items/missing/compress", token=token).status == 404
+
+    def test_video_returns_422(self, env):
+        token = setup_admin(env.app)
+        item = make_item("v", media_type=MediaType.VIDEO)
+        file_path = env.scan_store._db_path.parent / "clip.mp4"
+        file_path.write_bytes(b"\x00\x00\x00\x18ftypmp42")
+        env.scan_store.upsert_item(
+            item.item_id, str(file_path), MediaType.VIDEO, item.size_bytes, item.modified_at
+        )
+        app = self._app_with_runner(env, SimpleNamespace(run_bytes=lambda a: (0, b"", b"")))
+        assert post(app, "/api/items/v/compress", token=token).status == 422
+
+    def test_without_runner_503(self, env):
+        token = setup_admin(env.app)
+        self._seed_image(env, "a")
+        # env.app has no thumbnail_runner.
+        assert post(env.app, "/api/items/a/compress", token=token).status == 503
+
+    def test_no_write_permission_403(self, env, monkeypatch):
+        import spmanager.api.app as api_app
+
+        token = setup_admin(env.app)
+        self._seed_image(env, "a")
+
+        def deny(_path):
+            raise api_app.FilesystemError(403, "no write permission")
+
+        monkeypatch.setattr(api_app, "ensure_writable", deny)
+        app = self._app_with_runner(env, SimpleNamespace(run_bytes=lambda a: (0, b"", b"")))
+        response = post(app, "/api/items/a/compress", token=token)
+        assert response.status == 403
+        assert "write permission" in json.loads(response.body)["error"]
+
+
+class TestDeleteEndpoint:
+    """DELETE /api/items/{id} — write-permission-gated permanent deletion."""
+
+    def test_unknown_item_404(self, env):
+        token = setup_admin(env.app)
+        assert delete(env.app, "/api/items/missing", token=token).status == 404
+
+    def test_deletes_file_and_db_row(self, env):
+        token = setup_admin(env.app)
+        item = make_item("a")
+        file_path = env.scan_store._db_path.parent / "doomed.jpg"
+        file_path.write_bytes(b"\xff\xd8" + b"x" * 50)
+        env.scan_store.upsert_item(
+            item.item_id, str(file_path), MediaType.PHOTO, item.size_bytes, item.modified_at
+        )
+        response = delete(env.app, "/api/items/a", token=token)
+        assert response.status == 200
+        assert json.loads(response.body)["deleted"] == "a"
+        assert not file_path.exists()
+        # DB row gone: listing no longer returns it.
+        payload = json.loads(get(env.app, "/api/items", token=token).body)
+        assert [i["item_id"] for i in payload["items"]] == []
+
+    def test_no_write_permission_403(self, env, monkeypatch):
+        import spmanager.api.app as api_app
+
+        token = setup_admin(env.app)
+        item = make_item("a")
+        file_path = env.scan_store._db_path.parent / "locked.jpg"
+        file_path.write_bytes(b"\xff\xd8")
+        env.scan_store.upsert_item(
+            item.item_id, str(file_path), MediaType.PHOTO, item.size_bytes, item.modified_at
+        )
+
+        def deny(_path):
+            raise api_app.FilesystemError(403, "no write permission")
+
+        monkeypatch.setattr(api_app, "ensure_writable", deny)
+        response = delete(env.app, "/api/items/a", token=token)
+        assert response.status == 403
+        # File must remain untouched when the permission check fails.
+        assert file_path.exists()
+
+    def test_requires_auth(self, env):
+        item = make_item("a")
+        file_path = env.scan_store._db_path.parent / "auth.jpg"
+        file_path.write_bytes(b"\xff\xd8")
+        env.scan_store.upsert_item(
+            item.item_id, str(file_path), MediaType.PHOTO, item.size_bytes, item.modified_at
+        )
+        assert delete(env.app, "/api/items/a").status == 401
+
+
+class TestBrowseEndpoint:
+    """GET /api/fs/browse — folder picker directory listing."""
+
+    def test_lists_subdirectories(self, env, tmp_path):
+        token = setup_admin(env.app)
+        (tmp_path / "photos").mkdir()
+        (tmp_path / "@eaDir").mkdir()  # housekeeping, filtered out
+        response = get(env.app, f"/api/fs/browse?path={quote(str(tmp_path))}", token=token)
+        assert response.status == 200
+        payload = json.loads(response.body)
+        names = [d["name"] for d in payload["dirs"]]
+        assert names == ["photos"]
+
+    def test_missing_path_404(self, env):
+        token = setup_admin(env.app)
+        response = get(env.app, "/api/fs/browse?path=/no/such/dir", token=token)
+        assert response.status == 404
+
+    def test_requires_auth(self, env):
+        assert get(env.app, "/api/fs/browse").status == 401
+
+
 class TestReviewWorkflow:
     def test_set_review_status(self, env):
         token = setup_admin(env.app)
@@ -474,6 +616,20 @@ class TestScanEndpoints:
         status = wait_for_scan(env.app)
         assert status["state"] == "done"
         assert status["last_report"]["total_items"] == 2
+
+    def test_start_stores_ui_locale(self, env):
+        token = setup_admin(env.app)
+        post(env.app, "/api/scan?lang=hu", token=token)
+        wait_for_scan(env.app)
+        # The locale is remembered so the vision analyzer can resolve "auto".
+        assert env.settings_store.get("ui_locale") == "hu"
+
+    def test_start_without_lang_keeps_locale(self, env):
+        env.settings_store.set("ui_locale", "hu")
+        token = setup_admin(env.app)
+        post(env.app, "/api/scan", token=token)
+        wait_for_scan(env.app)
+        assert env.settings_store.get("ui_locale") == "hu"
 
     def test_concurrent_start_409(self, env):
         blocking = BlockingScanner()

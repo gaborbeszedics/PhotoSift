@@ -7,7 +7,12 @@ unavailable.
 
 from .analysis import SemanticAnalysis, VisionAnalyzer, parse_analysis_response
 from .client import UrllibTransport, VisionClient, VisionConfig, VisionError, VisionTransport
-from .prompts import ANALYSIS_INSTRUCTIONS, build_analysis_messages
+from .prompts import (
+    ANALYSIS_INSTRUCTIONS,
+    LANGUAGE_NAMES,
+    build_analysis_messages,
+    language_directive,
+)
 
 __all__ = [
     "SemanticAnalysis",
@@ -19,5 +24,7 @@ __all__ = [
     "VisionError",
     "VisionTransport",
     "ANALYSIS_INSTRUCTIONS",
+    "LANGUAGE_NAMES",
     "build_analysis_messages",
+    "language_directive",
 ]

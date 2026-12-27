@@ -43,6 +43,7 @@ from .scoring import ScoringConfig
 from .storage import ScanStore
 from .vision.analysis import VisionAnalyzer
 from .vision.client import VisionClient, VisionConfig
+from .vision.prompts import LANGUAGE_NAMES
 
 logger = logging.getLogger(__name__)
 
@@ -202,6 +203,23 @@ def _local_folder_setting(settings_store: SettingsStore) -> str | None:
     return None
 
 
+def _resolve_response_language(vision: dict[str, Any], settings_store: SettingsStore) -> str | None:
+    """Resolve the language code for vision free-text fields (description, tags).
+
+    ``vision["response_language"]`` may be ``"auto"`` (follow the interface
+    locale last reported by the web UI via ``POST /api/scan?lang=…``) or a fixed
+    code such as ``"en"``/``"hu"``. Returns a supported language code, or None to
+    let the model fall back to its default (English).
+    """
+    preference = str(vision.get("response_language", "auto")).strip().lower()
+    if preference in LANGUAGE_NAMES:
+        return preference
+    locale = settings_store.get("ui_locale")
+    if isinstance(locale, str) and locale.strip().lower() in LANGUAGE_NAMES:
+        return locale.strip().lower()
+    return None
+
+
 def _build_scanner_factory(
     config: RuntimeConfig, scan_store: ScanStore, settings_store: SettingsStore
 ) -> Callable[[], Any]:
@@ -237,7 +255,10 @@ def _build_scanner_factory(
                 api_key=vision.get("api_key") or None,
                 model=str(vision.get("model", "local-vision-model")),
             )
-            analyzer = VisionAnalyzer(VisionClient(config=vision_config))
+            analyzer = VisionAnalyzer(
+                VisionClient(config=vision_config),
+                response_language=_resolve_response_language(vision, settings_store),
+            )
 
         scoring_config: ScoringConfig | None = None
         scoring = settings_store.get("scoring")

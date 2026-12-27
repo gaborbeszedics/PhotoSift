@@ -38,8 +38,10 @@ library stays where it is, and the package provides analysis, scoring, and revie
   filterable browser; item detail with full score explanations; **full-screen media viewer**
   (image/video) with a **WebP compression estimate** panel; settings with inline connection
   tests; CSV export. English + Hungarian, dark theme, mobile-first.
-- **Human-in-the-loop by design** — the package **never deletes or moves files automatically**.
-  It prepares suggestions; a human decides.
+- **Human-in-the-loop by design** — the package **never deletes or moves files on its own**. It
+  prepares suggestions; a human decides. The only ways media changes are explicit, confirmed
+  actions you trigger (WebP compression writes a new file beside the original; deletion removes a
+  file), and both require you to grant the service account write permission first.
 
 ## Architecture (summary)
 
@@ -108,7 +110,10 @@ mobile layouts (see [ADR-0006](docs/decisions/ADR-0006-testing-policy.md)).
 - All analysis metadata is stored locally on the NAS.
 - Media is only sent to the configured vision API endpoint; the default expectation is a
   **local, LAN-only** inference server. No cloud services are required.
-- The package never modifies, moves, or deletes your media files.
+- Scanning is strictly read-only. The only media changes are opt-in and human-confirmed: WebP
+  compression writes a new `.webp` beside the original (the source is kept), and deletion removes
+  a file plus its analysis record. Both require you to grant the `sc-photosift` account write
+  permission on the folder; without it the API refuses with a clear error.
 
 ## Support
 

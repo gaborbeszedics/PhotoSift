@@ -51,6 +51,28 @@ export interface ItemDetail {
   duplicates: string[];
 }
 
+/** Result of an actual WebP compression (POST /api/items/{id}/compress). */
+export interface CompressResult {
+  ok: boolean;
+  output_path: string;
+  original_size: number;
+  compressed_size: number;
+  compression_ratio: number;
+  savings_bytes: number;
+}
+
+/** One selectable directory in the folder picker (GET /api/fs/browse). */
+export interface DirEntry {
+  name: string;
+  path: string;
+}
+
+export interface BrowseResult {
+  path: string;
+  parent: string | null;
+  dirs: DirEntry[];
+}
+
 export interface ScanReport {
   total_items: number;
   new_items: number;

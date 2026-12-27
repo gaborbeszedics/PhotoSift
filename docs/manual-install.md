@@ -91,8 +91,10 @@ must grant it read permission on the Photos library folder (e.g. `photo`):
 
 4. Tick all five **Read** checkboxes (Traverse folders/Execute files, List
    folders/Read data, Read attributes, Read extended attributes, Read
-   permissions), then click **Done**. Do **not** grant any write permission —
-   PhotoSift is strictly read-only.
+   permissions), then click **Done**. For scanning alone this is enough — PhotoSift is
+   read-only by default. Only if you also want the in-app **WebP compression** and
+   **delete** features, grant the matching **write** permission on the photo folder;
+   without it those actions are refused with a clear error.
 
    ![Permission Editor: tick the Read checkboxes](images/perm-04-read-checkboxes.png)
 

@@ -1,5 +1,7 @@
 import {
+  Alert,
   Box,
+  Button,
   Chip,
   Dialog,
   DialogContent,
@@ -10,6 +12,7 @@ import {
   Typography,
 } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
+import SaveAltIcon from "@mui/icons-material/SaveAlt";
 import { useEffect, useState } from "react";
 
 import type { ApiClient } from "../api/client";
@@ -41,9 +44,31 @@ export default function MediaViewer({ client, item, open, onClose }: MediaViewer
   const { t } = useI18n();
   const [compressInfo, setCompressInfo] = useState<CompressInfo | null>(null);
   const [loadingCompress, setLoadingCompress] = useState(false);
+  const [compressing, setCompressing] = useState(false);
+  const [compressMsg, setCompressMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const isVideo = item?.media_type === "video";
   const isImage = !isVideo;
+
+  const handleCompress = async () => {
+    if (!item) return;
+    setCompressing(true);
+    setCompressMsg(null);
+    try {
+      const result = await client.compressItem(item.item_id);
+      setCompressMsg({
+        ok: true,
+        text: t("compressDone", {
+          path: result.output_path.split(/[\\/]/).pop() ?? result.output_path,
+          size: formatBytes(result.compressed_size),
+        }),
+      });
+    } catch (err) {
+      setCompressMsg({ ok: false, text: `${t("compressFailed")} ${String(err)}` });
+    } finally {
+      setCompressing(false);
+    }
+  };
 
   // Load compression estimate when an image is opened.
   useEffect(() => {
@@ -188,6 +213,26 @@ export default function MediaViewer({ client, item, open, onClose }: MediaViewer
               <Typography variant="body2" color="text.secondary">
                 {t("compressionUnavailable")}
               </Typography>
+            )}
+
+            <Box sx={{ mt: 1.5, display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+              <Button
+                size="small"
+                variant="contained"
+                startIcon={<SaveAltIcon />}
+                disabled={compressing || loadingCompress}
+                onClick={handleCompress}
+              >
+                {compressing ? t("compressing") : t("compress")}
+              </Button>
+              <Typography variant="caption" color="text.secondary">
+                {t("writePermissionHint")}
+              </Typography>
+            </Box>
+            {compressMsg && (
+              <Alert severity={compressMsg.ok ? "success" : "error"} sx={{ mt: 1 }}>
+                {compressMsg.text}
+              </Alert>
             )}
           </Paper>
         )}

@@ -171,6 +171,21 @@ class ScanStore:
             self._conn.commit()
         return removed
 
+    def delete_item(self, item_id: str) -> bool:
+        """Permanently remove an item and its dependent rows. Returns True if it existed.
+
+        ``check_results`` and ``item_scores`` cascade automatically (foreign keys);
+        the semantic cache entry and any duplicate group anchored at this item are
+        removed explicitly. Used by the explicit user-initiated delete endpoint.
+        """
+        if self.get_fingerprint(item_id) is None:
+            return False
+        self._conn.execute("DELETE FROM semantic_cache WHERE cache_key = ?", (item_id,))
+        self._conn.execute("DELETE FROM duplicate_groups WHERE anchor_id = ?", (item_id,))
+        self._conn.execute("DELETE FROM items WHERE item_id = ?", (item_id,))
+        self._conn.commit()
+        return True
+
     # -- check results ----------------------------------------------------
 
     def save_check_result(
