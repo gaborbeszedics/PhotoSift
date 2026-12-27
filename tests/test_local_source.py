@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -35,6 +36,23 @@ def test_list_items_walks_tree(tmp_path: Path):
 def test_missing_folder_raises():
     with pytest.raises(MediaSourceError, match="folder not found"):
         LocalFolderSource("/nonexistent/path/xyz").list_items()
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0,
+    reason="POSIX-only; root bypasses permission checks",
+)
+def test_unreadable_folder_raises_not_empty(tmp_path: Path):
+    """A folder the process cannot read must raise, not silently return 0 items."""
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    (locked / "a.jpg").write_bytes(b"x")
+    locked.chmod(0o000)
+    try:
+        with pytest.raises(MediaSourceError, match="not readable"):
+            LocalFolderSource(locked).list_items()
+    finally:
+        locked.chmod(0o755)
 
 
 def test_empty_folder_returns_no_items(tmp_path: Path):

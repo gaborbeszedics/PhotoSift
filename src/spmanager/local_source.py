@@ -44,8 +44,15 @@ class LocalFolderSource:
     def list_items(self) -> list[MediaItem]:
         if not self._root.is_dir():
             raise MediaSourceError(f"folder not found: {self._root}")
+        # os.walk silently swallows permission errors, which would surface as
+        # a misleading "0 items" result; check accessibility up front instead.
+        if not os.access(self._root, os.R_OK | os.X_OK):
+            raise MediaSourceError(f"folder not readable by this process: {self._root}")
         items: list[MediaItem] = []
-        for dirpath, _dirnames, filenames in os.walk(self._root):
+        walk_errors: list[str] = []
+        for dirpath, _dirnames, filenames in os.walk(
+            self._root, onerror=lambda err: walk_errors.append(str(err))
+        ):
             for name in filenames:
                 full = Path(dirpath) / name
                 media_type = classify_file(str(full))
@@ -64,6 +71,10 @@ class LocalFolderSource:
                         modified_at=datetime.fromtimestamp(stat.st_mtime, tz=UTC),
                     )
                 )
+        # Surface walk errors (e.g. permission denied on subfolders) instead of
+        # silently returning a partial or empty result.
+        if walk_errors and not items:
+            raise MediaSourceError(f"cannot read folder {self._root}: {walk_errors[0]}")
         return items
 
 
