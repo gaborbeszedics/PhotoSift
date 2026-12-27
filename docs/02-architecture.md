@@ -46,13 +46,17 @@ flowchart TB
 ### 2. Backend (Python)
 
 - **API layer** (Python stdlib `http.server`, see [ADR-0012](decisions/ADR-0012-backend-api-stdlib.md)):
-  REST endpoints for settings, scan control, item browsing, score queries; SSE for scan progress.
+  REST endpoints for settings, scan control, item browsing, score queries, on-demand thumbnails,
+  original-file serving, and WebP compression estimates; SSE for scan progress. Full endpoint
+  table: [features.md §7](features.md).
 - **Scan orchestrator**: enumerates media via the Synology Photos API and/or direct shared-space
-  file traversal; maintains a work queue; resumable and incremental (content hash / mtime + size
-  change detection).
+  file traversal (local-folder source prunes `@eaDir` housekeeping folders); two-pass design —
+  a cheap fingerprint filter (path + size + mtime) followed by concurrent analysis in a
+  configurable thread pool (`scoring.scan_workers`, 1–32). Progress, ETA, and stage events are
+  published over SSE.
 - **Technical analysis workers**: FFmpeg-based probes and filters — luminance histograms (black
   frames), blur estimation (e.g. variance of Laplacian), exposure statistics, duration checks,
-  corruption detection, perceptual hashing for near-duplicates.
+  corruption detection, perceptual hashing (dHash) for near-duplicates.
 - **Semantic analysis client**: extracts representative frames (images: downscaled copy; videos:
   sampled keyframes), sends them to the configured vision endpoint, receives structured
   assessments (JSON), stores them.
@@ -63,12 +67,20 @@ flowchart TB
 
 ### 3. Web UI (React + Vite + TypeScript + MUI)
 
-- Dashboard: library overview, score distribution, scan status.
-- Item browser: filter by category/score/date/folder; per-item detail with thumbnails, check
-  breakdown, and explanation of the score.
+- Dashboard: library stats, scan panel with live progress/ETA/stage events, CSV export, and a
+  lazy-loading **review queue** of thumbnail cards for items awaiting a decision.
+- Item browser: filter by category/review-state, path search, pagination; middle-truncated paths
+  with tooltips; fully translated type/category/review values.
+- Item detail: score breakdown, technical check results, semantic analysis, duplicate groups;
+  review actions (mark reviewed / ignored / reset) with toast confirmation.
+- **Full-screen media viewer**: original images and videos served by the backend, with a WebP
+  compression estimate panel for images.
 - Review workflow: mark items as reviewed/ignored; export candidate lists (CSV) for human
   follow-up. **No destructive actions inside the UI.**
-- Settings: scan roots, vision endpoint configuration, scoring weights, schedule.
+- Settings: DSM connection (API or local folder) with inline test, vision endpoint with model
+  discovery, scoring thresholds + semantic weight + parallel workers; two-column layout on wide
+  screens.
+- English + Hungarian catalogs, dark theme, mobile-first layout.
 
 ### 4. AI vision adapter
 

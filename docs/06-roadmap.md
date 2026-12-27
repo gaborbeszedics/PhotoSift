@@ -107,10 +107,39 @@ Delivered in three committed sub-steps: **3a backend API → 3b frontend → 3c 
 - [x] Synology Photos connection panel in Settings (host/account/password/folder
       id/HTTPS): stored in the settings DB with password masking, takes effect on
       the next scan without a restart; env vars remain as a fallback.
-- [ ] Build in Docker dev environment; install/upgrade/uninstall tested on a real DSM 7.x NAS
-      (deferred to Phase 5 — requires spksrc toolchain + target hardware).
+- [x] **NAS verification** — SPK installed and running on a real DSM 7.x NAS (DS923+,
+      `sc-photosift` service user, port 8715); local-folder source scanning a 155-item
+      library; manual install guide with permission screenshots:
+      [docs/manual-install.md](manual-install.md).
 - **Exit criteria:** SPK installs cleanly from a local build; service survives reboot;
-  uninstall leaves no residue outside `@appdata`. *(NAS verification deferred to Phase 5.)*
+  uninstall leaves no residue outside `@appdata`. ✅ (install + scan verified on real NAS)
+
+## Phase 4b — Feature expansion & hardening ✅
+
+Delivered after the first successful NAS deployment, driven by real-library usage:
+
+- [x] **Scan observability** — progress counts, ETA estimate, and stage events (probe /
+      analyze / score) streamed over SSE; dashboard scan panel with live progress bar.
+- [x] **Parallel analysis** — two-pass scanner (fingerprint filter → concurrent analysis)
+      using a `ThreadPoolExecutor`; worker count configurable via `scoring.scan_workers`
+      (1–32, default 4) with a Settings slider.
+- [x] **Review queue on the dashboard** — lazy-loading thumbnail cards for items awaiting a
+      human decision, with score bars, category chips, view-media and delete-placeholder
+      buttons; real offset-based pagination (fixed an infinite-request loop found in testing).
+- [x] **Thumbnail endpoint** — `GET /api/items/{id}/thumbnail` extracts JPEG preview frames
+      on demand via FFmpeg; query-token auth for `<img>` tags.
+- [x] **Full-screen media viewer** — `GET /api/items/{id}/file` serves original images/videos;
+      `MediaViewer` dialog with native video playback, reachable from review-queue cards and
+      browser rows.
+- [x] **WebP compression estimate** — `GET /api/items/{id}/compress-estimate` performs a real
+      FFmpeg conversion and reports current vs. estimated size + savings; shown in the viewer.
+- [x] **Review feedback & i18n polish** — toast confirmation on review-state changes;
+      middle-truncated paths with tooltips; type/category/review table values translated (EN+HU).
+- [x] **Thread-safety hardening** — `LockedConnection.query_one/query_all` hold the lock across
+      execute+fetch, fixing a cursor race exposed by concurrent UI requests.
+- [x] **Settings layout** — full-width two-column card grid on wide screens.
+- **Exit criteria:** all gates green (backend 90% coverage, ruff/mypy strict, frontend
+  typecheck/unit/build/E2E); feature set documented in [docs/features.md](features.md). ✅
 
 ## Phase 5 — SynoCommunity publication
 

@@ -4,9 +4,11 @@
 
 **AI-powered media quality analysis and organization add-on for Synology Photos.**
 
-> **Status:** 🚧 Early development. The analysis core, AI semantic layer, web UI, and a local
-> test SPK build are implemented; official SynoCommunity packaging is next —
-> see [docs/06-roadmap.md](docs/06-roadmap.md) and the
+> **Status:** 🚧 Early development, feature-complete MVP. The analysis core, AI semantic layer,
+> web UI (dashboard, review queue, full-screen media viewer, compression estimates), and an
+> installable test SPK (rev 10) are implemented and verified on a real DSM 7.x NAS;
+> official SynoCommunity packaging is next — see [docs/06-roadmap.md](docs/06-roadmap.md),
+> the [feature guide](docs/features.md), and the
 > [manual install guide](docs/manual-install.md).
 
 PhotoSift is a Synology NAS package that inspects the photos and videos stored in
@@ -19,16 +21,23 @@ library stays where it is, and the package provides analysis, scoring, and revie
 
 ## Key ideas
 
-- **Full and incremental analysis** — scheduled scans of selected shared spaces, plus detection of
-  newly uploaded media.
+- **Full and incremental analysis** — scans of selected shared spaces with fingerprint-based
+  change detection; only new or changed media is analyzed. Two media sources: the Synology
+  Photos DSM API or a local (SMB-mounted) folder.
+- **Parallel, observable scans** — concurrent analysis in a configurable thread pool (1–32
+  workers) with live progress, ETA, and stage events streamed to the UI.
 - **Two-layer quality assessment**
   - *Technical checks* powered by FFmpeg: black/very dark frames, blur, exposure problems,
-    corrupted files, very short videos, near-duplicates.
+    corrupted files, very short videos, near-duplicates (dHash clustering).
   - *Semantic checks* powered by AI vision models: content relevance, scene understanding,
-    subject quality — via any OpenAI-compatible vision API.
+    subject quality — via any OpenAI-compatible vision API, with per-item caching and
+    graceful technical-only fallback.
 - **Weighted scoring** — every item receives a transparent, configurable score and a category
-  (`keep` / `review` / `discard-candidate`).
-- **Web UI** — browse, filter, and review scored media in your own browser.
+  (`keep` / `review` / `discard-candidate`) with hard rules for disqualifying defects.
+- **Web UI** — dashboard with stats and a lazy-loading **review queue** of thumbnail cards;
+  filterable browser; item detail with full score explanations; **full-screen media viewer**
+  (image/video) with a **WebP compression estimate** panel; settings with inline connection
+  tests; CSV export. English + Hungarian, dark theme, mobile-first.
 - **Human-in-the-loop by design** — the package **never deletes or moves files automatically**.
   It prepares suggestions; a human decides.
 
@@ -61,6 +70,7 @@ Full details: [docs/02-architecture.md](docs/02-architecture.md).
 
 | Document | Purpose |
 |---|---|
+| [docs/features.md](docs/features.md) | **Feature guide** — complete tour of current capabilities + API reference |
 | [docs/01-project-charter.md](docs/01-project-charter.md) | Goals, non-goals, principles, scope |
 | [docs/02-architecture.md](docs/02-architecture.md) | Components, data flow, deployment model |
 | [docs/03-synology-package-research.md](docs/03-synology-package-research.md) | Synology package (SPK) research and requirements |
@@ -90,8 +100,8 @@ Every push and pull request runs the full quality gate (see [.github/workflows/c
 | `web` — Node 22 | TypeScript typecheck, Vitest unit tests, production build, and the Playwright end-to-end journey suite against a seeded demo backend |
 
 The E2E suite covers the complete user journey — first-run setup, language toggle, scan,
-browse + item detail, review workflow, settings save, and CSV export (see
-[ADR-0006](docs/decisions/ADR-0006-testing-policy.md)).
+browse + item detail, review workflow, settings save, DSM connection test, CSV export, and
+mobile layouts (see [ADR-0006](docs/decisions/ADR-0006-testing-policy.md)).
 
 ## Privacy
 
