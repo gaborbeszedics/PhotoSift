@@ -72,11 +72,18 @@ export interface ScanProgress {
   eta_seconds: number | null;
 }
 
+export interface ItemStage {
+  stage: string | null;
+  path: string | null;
+}
+
 export interface ScanStatus {
   state: ScanState;
   last_report: ScanReport | null;
   error: string | null;
   progress: ScanProgress | null;
+  /** item_id -> current analysis stage while a parallel scan is running. */
+  item_stages?: Record<string, ItemStage>;
 }
 
 export interface StatsResponse {
