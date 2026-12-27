@@ -45,28 +45,51 @@ function scoreColor(score: number): "success" | "warning" | "error" {
 export default function ReviewQueue({ client, onOpenItem }: ReviewQueueProps) {
   const { t } = useI18n();
   const [items, setItems] = useState<ItemRow[]>([]);
-  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ItemRow | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
+  // Per-category pagination state lives in refs so loadMore stays stable and
+  // never re-fetches a page it already consumed (infinite request loop).
+  const offsetsRef = useRef({ review: 0, discard: 0 });
+  const doneRef = useRef({ review: false, discard: false });
+  const loadingRef = useRef(false);
 
   const loadMore = useCallback(async () => {
-    if (loading) return;
+    if (loadingRef.current) return;
+    if (doneRef.current.review && doneRef.current.discard) return;
+    loadingRef.current = true;
     setLoading(true);
     try {
-      // Fetch both decision categories page by page, merged by score.
+      // Fetch the next page of both decision categories, merged by score.
       const [review, discard] = await Promise.all([
-        client.getItems({ review_status: "none", category: "review", limit: PAGE_SIZE }),
-        client.getItems({
-          review_status: "none",
-          category: "discard-candidate",
-          limit: PAGE_SIZE,
-        }),
+        doneRef.current.review
+          ? Promise.resolve(null)
+          : client.getItems({
+              review_status: "none",
+              category: "review",
+              limit: PAGE_SIZE,
+              offset: offsetsRef.current.review,
+            }),
+        doneRef.current.discard
+          ? Promise.resolve(null)
+          : client.getItems({
+              review_status: "none",
+              category: "discard-candidate",
+              limit: PAGE_SIZE,
+              offset: offsetsRef.current.discard,
+            }),
       ]);
-      setTotal(review.total + discard.total);
+      if (review) {
+        offsetsRef.current.review += review.items.length;
+        if (review.items.length < PAGE_SIZE) doneRef.current.review = true;
+      }
+      if (discard) {
+        offsetsRef.current.discard += discard.items.length;
+        if (discard.items.length < PAGE_SIZE) doneRef.current.discard = true;
+      }
       setItems((prev) => {
         const seen = new Set(prev.map((i) => i.item_id));
-        const merged = [...review.items, ...discard.items].filter(
+        const merged = [...(review?.items ?? []), ...(discard?.items ?? [])].filter(
           (i) => !seen.has(i.item_id)
         );
         return prev.length === 0 ? merged : [...prev, ...merged];
@@ -74,9 +97,10 @@ export default function ReviewQueue({ client, onOpenItem }: ReviewQueueProps) {
     } catch {
       // Keep the queue usable; the dashboard error banner covers hard failures.
     } finally {
+      loadingRef.current = false;
       setLoading(false);
     }
-  }, [client, loading]);
+  }, [client]);
 
   useEffect(() => {
     loadMore();
@@ -88,7 +112,7 @@ export default function ReviewQueue({ client, onOpenItem }: ReviewQueueProps) {
     if (!node) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && items.length < total) {
+        if (entries[0].isIntersecting && !doneRef.current.review && !doneRef.current.discard) {
           loadMore();
         }
       },
@@ -96,15 +120,15 @@ export default function ReviewQueue({ client, onOpenItem }: ReviewQueueProps) {
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [items.length, total, loadMore]);
+  }, [items.length, loadMore]);
 
-  const hasMore = items.length < total;
+  const hasMore = !doneRef.current.review || !doneRef.current.discard;
 
   return (
     <Paper sx={{ p: 2 }}>
       <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 2 }}>
         <Typography variant="h6">{t("reviewQueue")}</Typography>
-        <Chip size="small" label={total} color="warning" />
+        <Chip size="small" label={items.length} color="warning" />
       </Box>
 
       {items.length === 0 && !loading && (

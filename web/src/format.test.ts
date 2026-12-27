@@ -6,6 +6,7 @@ import {
   formatBytes,
   formatScore,
   hardRuleLabel,
+  middleEllipsis,
 } from "./format";
 
 describe("formatBytes", () => {
@@ -57,5 +58,25 @@ describe("hardRuleLabel", () => {
 
   it("returns empty string for null", () => {
     expect(hardRuleLabel(null)).toBe("");
+  });
+});
+
+describe("middleEllipsis", () => {
+  it("returns short strings unchanged", () => {
+    expect(middleEllipsis("/volume2/photo/a.jpg")).toBe("/volume2/photo/a.jpg");
+  });
+
+  it("keeps head and tail of long paths", () => {
+    const long = "/volume2/photo/Uploads/Felöltés/2023/05/12/nyaralás/balatok/balato.jpg";
+    const result = middleEllipsis(long, 40);
+    expect(result.length).toBeLessThanOrEqual(40);
+    expect(result.startsWith("/volume2/photo")).toBe(true);
+    expect(result.endsWith("balato.jpg")).toBe(true);
+    expect(result).toContain("…");
+  });
+
+  it("respects the default max length", () => {
+    const long = "x".repeat(100);
+    expect(middleEllipsis(long).length).toBeLessThanOrEqual(48);
   });
 });

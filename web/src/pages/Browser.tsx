@@ -11,6 +11,7 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tooltip,
   Typography,
 } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
@@ -19,7 +20,14 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { ApiClient } from "../api/client";
 import type { ItemRow, ReviewStatus } from "../api/types";
-import { categoryColor, categoryLabel, formatBytes, formatScore } from "../format";
+import {
+  categoryColor,
+  categoryLabelT,
+  formatBytes,
+  formatScore,
+  middleEllipsis,
+  reviewStatusLabel,
+} from "../format";
 import { useI18n } from "../i18n";
 
 interface BrowserProps {
@@ -89,9 +97,9 @@ export default function Browser({ client, onOpenItem }: BrowserProps) {
           sx={{ minWidth: 180 }}
         >
           <MenuItem value="">{t("allCategories")}</MenuItem>
-          <MenuItem value="keep">{t("keep")}</MenuItem>
-          <MenuItem value="review">{t("review")}</MenuItem>
-          <MenuItem value="discard-candidate">{t("discardCandidate")}</MenuItem>
+          <MenuItem value="keep">{t("categoryKeep")}</MenuItem>
+          <MenuItem value="review">{t("categoryReview")}</MenuItem>
+          <MenuItem value="discard-candidate">{t("categoryDiscard")}</MenuItem>
         </TextField>
         <TextField
           size="small"
@@ -105,9 +113,9 @@ export default function Browser({ client, onOpenItem }: BrowserProps) {
           sx={{ minWidth: 180 }}
         >
           <MenuItem value="">{t("allReviewStates")}</MenuItem>
-          <MenuItem value="none">none</MenuItem>
-          <MenuItem value="reviewed">reviewed</MenuItem>
-          <MenuItem value="ignored">ignored</MenuItem>
+          <MenuItem value="none">{t("reviewNone")}</MenuItem>
+          <MenuItem value="reviewed">{t("reviewReviewed")}</MenuItem>
+          <MenuItem value="ignored">{t("reviewIgnored")}</MenuItem>
         </TextField>
       </Box>
 
@@ -138,21 +146,30 @@ export default function Browser({ client, onOpenItem }: BrowserProps) {
                 sx={{ cursor: "pointer" }}
                 onClick={() => onOpenItem(item.item_id)}
               >
-                <TableCell sx={{ maxWidth: 380, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  {item.path}
+                <TableCell sx={{ maxWidth: 380 }}>
+                  <Tooltip title={item.path} arrow>
+                    <Typography
+                      component="span"
+                      sx={{ display: "inline-block", maxWidth: "100%", verticalAlign: "bottom" }}
+                    >
+                      {middleEllipsis(item.path)}
+                    </Typography>
+                  </Tooltip>
                 </TableCell>
-                <TableCell>{item.media_type}</TableCell>
+                <TableCell>
+                  {item.media_type === "video" ? t("typeVideo") : t("typePhoto")}
+                </TableCell>
                 <TableCell align="right">{formatBytes(item.size_bytes)}</TableCell>
                 <TableCell align="right">{formatScore(item.total_score)}</TableCell>
                 <TableCell>
                   <Chip
                     size="small"
-                    label={categoryLabel(item.category)}
+                    label={categoryLabelT(t, item.category)}
                     color={categoryColor(item.category)}
                     variant="outlined"
                   />
                 </TableCell>
-                <TableCell>{item.review_status}</TableCell>
+                <TableCell>{reviewStatusLabel(t, item.review_status)}</TableCell>
               </TableRow>
             ))}
           </TableBody>

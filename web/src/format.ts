@@ -49,7 +49,54 @@ export function categoryLabel(category: string | null): string {
   }
 }
 
+/** Category label resolved through an i18n translator (MessageKey-based). */
+export function categoryLabelT<K extends string>(
+  t: (key: K) => string,
+  category: string | null
+): string {
+  switch (category) {
+    case "keep":
+      return t("categoryKeep" as K);
+    case "review":
+      return t("categoryReview" as K);
+    case "discard-candidate":
+      return t("categoryDiscard" as K);
+    default:
+      return t("categoryUnscored" as K);
+  }
+}
+
+/** Review-status label resolved through an i18n translator. */
+export function reviewStatusLabel<K extends string>(
+  t: (key: K) => string,
+  status: string | null
+): string {
+  switch (status) {
+    case "none":
+      return t("reviewNone" as K);
+    case "reviewed":
+      return t("reviewReviewed" as K);
+    case "ignored":
+      return t("reviewIgnored" as K);
+    default:
+      return status ?? "";
+  }
+}
+
 export function hardRuleLabel(rule: string | null): string {
   if (!rule) return "";
   return rule.replace(/_/g, " ");
+}
+
+/**
+ * Shorten a long path by replacing its middle with an ellipsis, keeping the
+ * head (root folder) and the tail (file name) visible. Strings no longer than
+ * ``maxLength`` are returned unchanged.
+ */
+export function middleEllipsis(text: string, maxLength = 48): string {
+  if (text.length <= maxLength) return text;
+  const keep = Math.max(2, maxLength - 1);
+  const head = Math.ceil(keep / 2);
+  const tail = keep - head;
+  return `${text.slice(0, head)}…${text.slice(text.length - tail)}`;
 }

@@ -74,7 +74,7 @@ test("review workflow marks an item as reviewed", async ({ page }) => {
   // Back in the browser, the reviewed filter must now include the item.
   await page.getByRole("button", { name: "Back" }).click();
   await page.getByLabel("Review").click();
-  await page.getByRole("option", { name: "reviewed" }).click();
+  await page.getByRole("option", { name: "Reviewed" }).click();
   await expect(page.getByText("/photos/demo/sunset-beach.jpg")).toBeVisible({
     timeout: 10_000,
   });

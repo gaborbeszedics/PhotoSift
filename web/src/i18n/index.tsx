@@ -63,6 +63,17 @@ export const en = {
   next: "Next",
   noItems: "No items match the current filters.",
 
+  // Category / review-state / media-type labels (table cells, chips, filters)
+  categoryKeep: "Keep",
+  categoryReview: "Review",
+  categoryDiscard: "Discard candidate",
+  categoryUnscored: "Unscored",
+  reviewNone: "Waiting",
+  reviewReviewed: "Reviewed",
+  reviewIgnored: "Ignored",
+  typePhoto: "Photo",
+  typeVideo: "Video",
+
   // Detail
   back: "Back",
   scoreBreakdown: "Score breakdown",
@@ -72,6 +83,9 @@ export const en = {
   markReviewed: "Mark reviewed",
   markIgnored: "Mark ignored",
   resetReview: "Reset review",
+  reviewSetReviewed: "Item marked as reviewed.",
+  reviewSetIgnored: "Item marked as ignored.",
+  reviewResetDone: "Review status reset — the item is waiting again.",
   hardRule: "Hard rule",
   passed: "Passed",
   failed: "Failed",
@@ -121,6 +135,9 @@ export const en = {
   semanticWeight: "Semantic weight",
   semanticWeightHelp:
     "How much the AI vision analysis (content relevance + subject quality) contributes to the total score relative to the technical checks. Higher values let the AI opinion dominate; 0 ignores the semantic layer entirely. Default: 0.30.",
+  scanWorkers: "Parallel analysis workers",
+  scanWorkersHelp:
+    "How many items are analyzed at the same time during a scan. More workers finish scans faster but use more CPU; lower it if the NAS feels busy while scanning. Valid range: 1–32. Default: 4.",
   save: "Save",
   saved: "Settings saved.",
 
@@ -183,6 +200,17 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   next: "Következő",
   noItems: "Nincs a szűrőknek megfelelő elem.",
 
+  // Category / review-state / media-type labels (table cells, chips, filters)
+  categoryKeep: "Megtartandó",
+  categoryReview: "Vizsgálandó",
+  categoryDiscard: "Törlésre jelölt",
+  categoryUnscored: "Pontozatlan",
+  reviewNone: "Várakozik",
+  reviewReviewed: "Átnézve",
+  reviewIgnored: "Kihagyva",
+  typePhoto: "Fotó",
+  typeVideo: "Videó",
+
   // Detail
   back: "Vissza",
   scoreBreakdown: "Pontszám bontása",
@@ -192,6 +220,9 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   markReviewed: "Áttekintettnek jelölés",
   markIgnored: "Kihagyás jelölése",
   resetReview: "Áttekintés visszaállítása",
+  reviewSetReviewed: "Az elem áttekintettnek lett jelölve.",
+  reviewSetIgnored: "Az elem kihagyásnak lett jelölve.",
+  reviewResetDone: "Az áttekintési állapot visszaállítva — az elem újra várakozik.",
   hardRule: "Kötött szabály",
   passed: "Sikeres",
   failed: "Sikertelen",
@@ -241,6 +272,9 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   semanticWeight: "Szemantikai súly",
   semanticWeightHelp:
     "Megadja, hogy az AI-elemzés (tartalmi relevancia + tárgyminőség) mennyire befolyásolja a teljes pontszámot a technikai ellenőrzésekhez képest. A magasabb érték az AI véleményét erősíti; 0 esetén a szemantikai réteg teljesen figyelmen kívül marad. Alapértelmezés: 0,30.",
+  scanWorkers: "Párhuzamos elemzési szálak",
+  scanWorkersHelp:
+    "Hány elemet elemez egyszerre egy vizsgálat közben. Több szál gyorsabb vizsgálatot ad, de nagyobb a CPU-terhelés; csökkentsd, ha a NAS terhesnek tűnik szkennelés közben. Érvényes tartomány: 1–32. Alapértelmezés: 4.",
   save: "Mentés",
   saved: "A beállítások mentése kész.",
 

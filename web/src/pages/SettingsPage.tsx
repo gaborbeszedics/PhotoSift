@@ -46,6 +46,7 @@ interface ScoringForm {
   keep_threshold: string;
   review_threshold: string;
   semantic_weight: string;
+  scan_workers: string;
 }
 
 export default function SettingsPage({ client }: SettingsPageProps) {
@@ -64,6 +65,7 @@ export default function SettingsPage({ client }: SettingsPageProps) {
     keep_threshold: "0.65",
     review_threshold: "0.40",
     semantic_weight: "0.30",
+    scan_workers: "4",
   });
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -94,6 +96,7 @@ export default function SettingsPage({ client }: SettingsPageProps) {
           keep_threshold: String(s["keep_threshold"] ?? "0.65"),
           review_threshold: String(s["review_threshold"] ?? "0.40"),
           semantic_weight: String(s["semantic_weight"] ?? "0.30"),
+          scan_workers: String(s["scan_workers"] ?? "4"),
         });
       })
       .catch((err) => setError(String(err)));
@@ -199,6 +202,7 @@ export default function SettingsPage({ client }: SettingsPageProps) {
         keep_threshold: Number(scoring.keep_threshold),
         review_threshold: Number(scoring.review_threshold),
         semantic_weight: Number(scoring.semantic_weight),
+        scan_workers: Number(scoring.scan_workers),
       });
       setMessage(t("saved"));
     } catch (err) {
@@ -406,6 +410,27 @@ export default function SettingsPage({ client }: SettingsPageProps) {
           <Typography variant="body2" color="text.secondary">
             {t("semanticWeight")}: {Number(scoring.semantic_weight).toFixed(2)}{" "}
             <Tooltip title={t("semanticWeightHelp")} arrow>
+              <InfoOutlinedIcon
+                fontSize="small"
+                sx={{ verticalAlign: "text-bottom", color: "text.disabled" }}
+              />
+            </Tooltip>
+          </Typography>
+          <Slider
+            valueLabelDisplay="auto"
+            value={Number(scoring.scan_workers)}
+            onChange={(_e, value) =>
+              setScoring({ ...scoring, scan_workers: String(value as number) })
+            }
+            min={1}
+            max={32}
+            step={1}
+            marks
+            getAriaLabel={() => t("scanWorkers")}
+          />
+          <Typography variant="body2" color="text.secondary">
+            {t("scanWorkers")}: {Number(scoring.scan_workers)}{" "}
+            <Tooltip title={t("scanWorkersHelp")} arrow>
               <InfoOutlinedIcon
                 fontSize="small"
                 sx={{ verticalAlign: "text-bottom", color: "text.disabled" }}

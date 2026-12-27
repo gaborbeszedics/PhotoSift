@@ -5,6 +5,7 @@ import {
   Chip,
   Divider,
   Paper,
+  Snackbar,
   Table,
   TableBody,
   TableCell,
@@ -17,7 +18,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import type { ApiClient } from "../api/client";
 import type { ItemDetail as ItemDetailData, ReviewStatus } from "../api/types";
-import { categoryColor, categoryLabel, formatBytes, formatDate, formatScore, hardRuleLabel } from "../format";
+import { categoryColor, categoryLabelT, formatBytes, formatDate, formatScore, hardRuleLabel } from "../format";
 import { useI18n } from "../i18n";
 
 interface ItemDetailProps {
@@ -30,6 +31,7 @@ export default function ItemDetail({ client, itemId, onBack }: ItemDetailProps) 
   const { t } = useI18n();
   const [detail, setDetail] = useState<ItemDetailData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const load = useCallback(() => {
     client
@@ -49,6 +51,13 @@ export default function ItemDetail({ client, itemId, onBack }: ItemDetailProps) 
     try {
       await client.setReview(itemId, status);
       load();
+      setNotice(
+        status === "reviewed"
+          ? t("reviewSetReviewed")
+          : status === "ignored"
+            ? t("reviewSetIgnored")
+            : t("reviewResetDone")
+      );
     } catch (err) {
       setError(String(err));
     }
@@ -82,7 +91,7 @@ export default function ItemDetail({ client, itemId, onBack }: ItemDetailProps) 
         <Box sx={{ display: "flex", gap: 2, alignItems: "center", flexWrap: "wrap" }}>
           <Typography variant="h4">{formatScore(score?.total_score ?? null)}</Typography>
           <Chip
-            label={categoryLabel(score?.category ?? null)}
+            label={categoryLabelT(t, score?.category ?? null)}
             color={categoryColor(score?.category ?? null)}
           />
           {score?.hard_rule && (
@@ -90,7 +99,8 @@ export default function ItemDetail({ client, itemId, onBack }: ItemDetailProps) 
           )}
         </Box>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          {item.media_type} · {formatBytes(item.size_bytes)} · {formatDate(item.modified_at)}
+          {item.media_type === "video" ? t("typeVideo") : t("typePhoto")} ·{" "}
+          {formatBytes(item.size_bytes)} · {formatDate(item.modified_at)}
           {item.width && item.height ? ` · ${item.width}×${item.height}` : ""}
         </Typography>
 
@@ -194,6 +204,13 @@ export default function ItemDetail({ client, itemId, onBack }: ItemDetailProps) 
           ))}
         </Paper>
       )}
+
+      <Snackbar
+        open={notice !== null}
+        autoHideDuration={3000}
+        onClose={() => setNotice(null)}
+        message={notice ?? ""}
+      />
     </Box>
   );
 }
