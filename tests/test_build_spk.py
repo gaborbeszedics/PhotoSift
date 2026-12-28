@@ -265,10 +265,15 @@ def test_start_stop_status_script_contract() -> None:
     assert "SPMANAGER_WEB_DIR" in script
     # The service log path is exposed so the web UI can show live logs.
     assert "SPMANAGER_LOG_FILE" in script
-    # The service must fail fast with a clear message if the python314 runtime
+    # The service must fail fast with a clear message if the python3 runtime
     # is missing.
     assert "python3 not found" in script
     assert "python314" in script
+    # Python is located by probing several common locations (SynoCommunity
+    # package path, Entware, /usr/local, PATH) so the service also starts on
+    # NAS models where Python lives outside the package directory.
+    assert "/opt/bin/python3" in script
+    assert "find_python" in script
     # FFmpeg is located by probing the community packages newest-first, so the
     # service works with ffmpeg8 or any older fallback.
     assert "ffmpeg8 ffmpeg7 ffmpeg6 ffmpeg5 ffmpeg4" in script

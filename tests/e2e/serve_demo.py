@@ -41,7 +41,7 @@ class EmptySource:
     def list_items(self):
         return []
 
-    def scan(self, progress=None, on_event=None):
+    def scan(self, progress=None, on_event=None, *, force_full=False):
         return ScanReport()
 
 

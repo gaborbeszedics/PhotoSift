@@ -214,7 +214,6 @@ PKG_ROOT="/var/packages/${PKG_NAME}"
 PKG_DEST="${SYNOPKG_PKGDEST:-${PKG_ROOT}/target}"
 PKG_VAR="${SYNOPKG_PKGVAR:-${PKG_ROOT}/var}"
 
-PYTHON_DIR="/var/packages/python314/target/bin"
 # Pick the newest installed SynoCommunity FFmpeg package (ffmpeg8 preferred,
 # older ones as fallback) so the service works regardless of which is present.
 FFMPEG_DIR=""
@@ -229,6 +228,23 @@ PID_FILE="${PKG_VAR}/${PKG_NAME}.pid"
 LOG_FILE="${PKG_VAR}/${PKG_NAME}.log"
 DATA_DIR="${PKG_VAR}/data"
 
+# Locate a usable python3 (>= 3.11). The SynoCommunity package path is tried
+# first, then common alternative locations (Entware, /usr/local) and finally
+# whatever is on PATH — NAS models differ in where their Python lives, and a
+# hard-coded single path leaves the service unable to start on those machines.
+find_python() {
+    for _cand in \
+        "/var/packages/python314/target/bin/python3" \
+        "/opt/bin/python3" \
+        "/usr/local/bin/python3"; do
+        if [ -x "${_cand}" ]; then
+            echo "${_cand}"
+            return 0
+        fi
+    done
+    command -v python3 2>/dev/null
+}
+
 is_running() {
     [ -f "${PID_FILE}" ] || return 1
     PID="$(cat "${PID_FILE}" 2>/dev/null)"
@@ -240,20 +256,22 @@ start_service() {
         echo "already running (pid ${PID})"
         return 0
     fi
-    if [ ! -x "${PYTHON_DIR}/python3" ]; then
-        echo "ERROR: python3 not found at ${PYTHON_DIR}/python3." >&2
+    PYTHON_BIN="$(find_python)"
+    if [ -z "${PYTHON_BIN}" ]; then
+        echo "ERROR: python3 not found. Tried /var/packages/python314/target/bin/python3," >&2
+        echo "/opt/bin/python3, /usr/local/bin/python3 and PATH." >&2
         echo "Install the 'python314' package (SynoCommunity) first." >&2
         exit 1
     fi
     mkdir -p "${DATA_DIR}"
-    export PATH="${PYTHON_DIR}:${FFMPEG_DIR}:${PATH}"
+    export PATH="$(dirname "${PYTHON_BIN}"):${FFMPEG_DIR}:${PATH}"
     export PYTHONPATH="${SHARE_DIR}"
     export SPMANAGER_DATA_DIR="${DATA_DIR}"
     export SPMANAGER_HOST="0.0.0.0"
     export SPMANAGER_PORT="8715"
     export SPMANAGER_WEB_DIR="${SHARE_DIR}/web"
     export SPMANAGER_LOG_FILE="${LOG_FILE}"
-    nohup "${PYTHON_DIR}/python3" -m spmanager >>"${LOG_FILE}" 2>&1 &
+    nohup "${PYTHON_BIN}" -m spmanager >>"${LOG_FILE}" 2>&1 &
     echo $! >"${PID_FILE}"
     echo "started (pid $(cat "${PID_FILE}"))"
 }

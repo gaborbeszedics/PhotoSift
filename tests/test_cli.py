@@ -94,6 +94,14 @@ def test_scanner_factory_falls_back_to_empty_source(tmp_path: Path) -> None:
         assert isinstance(scanner, EmptySource)
         report = scanner.scan()
         assert report.total_items == 0
+        # Regression: ScanService calls scan(progress=..., on_event=...) and
+        # scan(..., force_full=True); a missing parameter crashed every scan
+        # before first-run setup (rev-14 field report on a fresh install).
+        events: list = []
+        report = scanner.scan(progress=lambda item: None, on_event=events.append)
+        assert report.total_items == 0
+        report = scanner.scan(force_full=True)
+        assert report.total_items == 0
     finally:
         scan_store.close()
         settings_store.close()

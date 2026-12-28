@@ -60,7 +60,15 @@ class EmptySource:
     def list_items(self) -> list[Any]:
         return []
 
-    def scan(self, progress: Callable[..., Any] | None = None) -> ScanReport:
+    def scan(
+        self,
+        progress: Callable[..., Any] | None = None,
+        on_event: Callable[..., Any] | None = None,
+        *,
+        force_full: bool = False,
+    ) -> ScanReport:
+        # Signature must match the Scannable protocol used by ScanService —
+        # a missing parameter here crashes every scan before first-run setup.
         return ScanReport()
 
 
