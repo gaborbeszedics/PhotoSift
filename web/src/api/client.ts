@@ -4,6 +4,7 @@ import type {
   BrowseResult,
   CompressEstimate,
   CompressResult,
+  DuplicateGroup,
   ItemDetail,
   ItemListResponse,
   ReviewStatus,
@@ -165,6 +166,11 @@ export class ApiClient {
   /** Permanently delete an item's file and database rows. */
   deleteItem(itemId: string): Promise<{ ok: boolean; deleted: string }> {
     return this.request("DELETE", `/api/items/${encodeURIComponent(itemId)}`);
+  }
+
+  /** Duplicate groups with full member details (comparison workspace). */
+  getDuplicates(): Promise<{ groups: DuplicateGroup[] }> {
+    return this.request("GET", "/api/duplicates");
   }
 
   /** List readable subdirectories for the visual folder picker. */

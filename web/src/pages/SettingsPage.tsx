@@ -55,6 +55,7 @@ interface ScoringForm {
   review_threshold: string;
   semantic_weight: string;
   scan_workers: string;
+  blur_variance_threshold: string;
 }
 
 export default function SettingsPage({ client }: SettingsPageProps) {
@@ -79,6 +80,7 @@ export default function SettingsPage({ client }: SettingsPageProps) {
     review_threshold: "0.40",
     semantic_weight: "0.30",
     scan_workers: "4",
+    blur_variance_threshold: "100",
   });
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -119,6 +121,7 @@ export default function SettingsPage({ client }: SettingsPageProps) {
           review_threshold: String(s["review_threshold"] ?? "0.40"),
           semantic_weight: String(s["semantic_weight"] ?? "0.30"),
           scan_workers: String(s["scan_workers"] ?? "4"),
+          blur_variance_threshold: String(s["blur_variance_threshold"] ?? "100"),
         });
       })
       .catch((err) => setError(String(err)));
@@ -265,6 +268,7 @@ export default function SettingsPage({ client }: SettingsPageProps) {
         review_threshold: Number(scoring.review_threshold),
         semantic_weight: Number(scoring.semantic_weight),
         scan_workers: Number(scoring.scan_workers),
+        blur_variance_threshold: Number(scoring.blur_variance_threshold),
       });
       setMessage(t("saved"));
     } catch (err) {
@@ -531,6 +535,26 @@ export default function SettingsPage({ client }: SettingsPageProps) {
           <Typography variant="body2" color="text.secondary">
             {t("scanWorkers")}: {Number(scoring.scan_workers)}{" "}
             <Tooltip title={t("scanWorkersHelp")} arrow>
+              <InfoOutlinedIcon
+                fontSize="small"
+                sx={{ verticalAlign: "text-bottom", color: "text.disabled" }}
+              />
+            </Tooltip>
+          </Typography>
+          <Slider
+            valueLabelDisplay="auto"
+            value={Number(scoring.blur_variance_threshold)}
+            onChange={(_e, value) =>
+              setScoring({ ...scoring, blur_variance_threshold: String(value as number) })
+            }
+            min={10}
+            max={1000}
+            step={10}
+            getAriaLabel={() => t("blurThreshold")}
+          />
+          <Typography variant="body2" color="text.secondary">
+            {t("blurThreshold")}: {Number(scoring.blur_variance_threshold)}{" "}
+            <Tooltip title={t("blurThresholdHelp")} arrow>
               <InfoOutlinedIcon
                 fontSize="small"
                 sx={{ verticalAlign: "text-bottom", color: "text.disabled" }}

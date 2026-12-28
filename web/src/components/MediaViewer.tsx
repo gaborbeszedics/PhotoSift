@@ -53,6 +53,10 @@ export default function MediaViewer({ client, item, open, onClose }: MediaViewer
 
   const isVideo = item?.media_type === "video";
   const isImage = !isVideo;
+  // Files that are already WebP must not be offered for WebP compression:
+  // the backend rejects them (422) and re-encoding a lossy WebP only loses
+  // more quality, so the estimate panel is hidden entirely.
+  const isWebp = !!item && item.path.toLowerCase().endsWith(".webp");
 
   const handleCompress = async () => {
     if (!item) return;
@@ -79,9 +83,9 @@ export default function MediaViewer({ client, item, open, onClose }: MediaViewer
     setImgStage("file");
   }, [item?.item_id, open]);
 
-  // Load compression estimate when an image is opened.
+  // Load compression estimate when an image is opened (never for WebP files).
   useEffect(() => {
-    if (!open || !item || isVideo) {
+    if (!open || !item || isVideo || isWebp) {
       setCompressInfo(null);
       return;
     }
@@ -91,7 +95,7 @@ export default function MediaViewer({ client, item, open, onClose }: MediaViewer
       .then(setCompressInfo)
       .catch(() => setCompressInfo(null))
       .finally(() => setLoadingCompress(false));
-  }, [open, item, isVideo, client]);
+  }, [open, item, isVideo, isWebp, client]);
 
   if (!item) return null;
 
@@ -172,8 +176,8 @@ export default function MediaViewer({ client, item, open, onClose }: MediaViewer
           />
         )}
 
-        {/* Compression estimate panel for images */}
-        {isImage && (
+        {/* Compression estimate panel for images (never for files already in WebP) */}
+        {isImage && !isWebp && (
           <Paper
             sx={{
               mt: 1,

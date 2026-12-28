@@ -29,7 +29,7 @@ test("first-run setup lands on the dashboard with seeded stats", async ({ page }
   await signIn(page);
   await expect(page.getByText("Total items")).toBeVisible();
   const totalCard = page.getByText("Total items").locator("xpath=..");
-  await expect(totalCard).toContainText("6");
+  await expect(totalCard).toContainText("8");
   const keepCard = page.getByText("Keep", { exact: true }).locator("xpath=..");
   await expect(keepCard).toContainText("2");
 });
@@ -142,11 +142,27 @@ test("export downloads a CSV file", async ({ page }) => {
 test("compress tab lists compressible images and supports selection", async ({ page }) => {
   await signIn(page);
   await page.getByRole("tab", { name: "Compress" }).click();
-  // The demo library has five JPG photos; the MP4 clip is not compressible.
+  // The demo library has seven JPG photos; the MP4 clip is not compressible.
   await expect(page.getByText("/photos/demo/sunset-beach.jpg")).toBeVisible({ timeout: 10_000 });
   await expect(page.getByText("/photos/demo/accidental-clip.mp4")).toHaveCount(0);
   // Selecting everything updates the counter and renders the savings summary.
   await page.getByRole("button", { name: "Select all" }).click();
-  await expect(page.getByText("5 selected", { exact: true })).toBeVisible();
+  await expect(page.getByText("7 selected", { exact: true })).toBeVisible();
   await expect(page.getByText("Estimated savings for selection")).toBeVisible();
+});
+
+test("duplicates tab compares a group in both modes and keeps both", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("tab", { name: "Duplicates" }).click();
+  // The demo seed contains one duplicate pair (burst-01 / burst-02).
+  await expect(page.getByText("Group 1 · 2 items")).toBeVisible({ timeout: 10_000 });
+  // Both side panels render the candidate metadata.
+  await expect(page.getByText("/photos/demo/burst-01.jpg")).toBeVisible();
+  await expect(page.getByText("/photos/demo/burst-02.jpg")).toBeVisible();
+  // Slider mode swaps the layered overlay for a wipe comparison.
+  await page.getByRole("button", { name: "Slider mode" }).click();
+  await expect(page.getByText("Comparison position: 50%")).toBeVisible();
+  // Keeping both leaves the files untouched and moves on.
+  await page.getByRole("button", { name: "Keep both" }).click();
+  await expect(page.getByText("Both copies kept.")).toBeVisible();
 });

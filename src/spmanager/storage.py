@@ -175,13 +175,27 @@ class ScanStore:
         """Permanently remove an item and its dependent rows. Returns True if it existed.
 
         ``check_results`` and ``item_scores`` cascade automatically (foreign keys);
-        the semantic cache entry and any duplicate group anchored at this item are
-        removed explicitly. Used by the explicit user-initiated delete endpoint.
+        the semantic cache entry is removed explicitly, and the duplicate snapshot
+        is rebuilt: groups anchored at this item are dropped, and the item is
+        removed from other groups' member lists (a group left with fewer than two
+        members is no longer a duplicate). Used by the explicit user-initiated
+        delete endpoint.
         """
         if self.get_fingerprint(item_id) is None:
             return False
         self._conn.execute("DELETE FROM semantic_cache WHERE cache_key = ?", (item_id,))
-        self._conn.execute("DELETE FROM duplicate_groups WHERE anchor_id = ?", (item_id,))
+        remaining: list[tuple[str, list[str]]] = []
+        for anchor, members in self.get_duplicate_groups():
+            if anchor == item_id:
+                continue
+            kept = [m for m in members if m != item_id]
+            if len(kept) >= 2:
+                remaining.append((anchor, kept))
+        self._conn.execute("DELETE FROM duplicate_groups")
+        self._conn.executemany(
+            "INSERT INTO duplicate_groups (anchor_id, member_ids_json) VALUES (?, ?)",
+            [(anchor, json.dumps(members)) for anchor, members in remaining],
+        )
         self._conn.execute("DELETE FROM items WHERE item_id = ?", (item_id,))
         self._conn.commit()
         return True
@@ -283,6 +297,34 @@ class ScanStore:
     def get_duplicate_groups(self) -> list[tuple[str, list[str]]]:
         rows = self._conn.query_all("SELECT anchor_id, member_ids_json FROM duplicate_groups")
         return [(row["anchor_id"], json.loads(row["member_ids_json"])) for row in rows]
+
+    def get_duplicate_groups_detailed(self) -> list[dict[str, object]]:
+        """Duplicate groups with full item rows (joined with scores) per member.
+
+        Members that no longer exist in ``items`` (deleted between scans) are
+        skipped; groups left with fewer than two members are dropped. Used by
+        the duplicates comparison workspace.
+        """
+        groups: list[dict[str, object]] = []
+        for anchor, members in self.get_duplicate_groups():
+            payloads: list[dict[str, object]] = []
+            for member_id in members:
+                row = self._conn.query_one(
+                    """
+                    SELECT i.item_id, i.path, i.media_type, i.size_bytes, i.modified_at,
+                           i.width, i.height, i.duration_seconds, i.review_status,
+                           s.total_score, s.category, s.hard_rule
+                    FROM items i
+                    LEFT JOIN item_scores s ON s.item_id = i.item_id
+                    WHERE i.item_id = ?
+                    """,
+                    (member_id,),
+                )
+                if row is not None:
+                    payloads.append(dict(row))
+            if len(payloads) >= 2:
+                groups.append({"anchor_id": anchor, "members": payloads})
+        return groups
 
     # -- semantic analysis cache -------------------------------------------
 

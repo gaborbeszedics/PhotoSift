@@ -152,6 +152,30 @@ Delivered after the first successful NAS deployment, driven by real-library usag
 - **Exit criteria:** all gates green (backend 90% coverage, ruff/mypy strict, frontend
   typecheck/unit/build/E2E); feature set documented in [docs/features.md](features.md). ✅
 
+## Phase 4c — Field feedback & duplicate workspace ✅
+
+Driven by real-NAS field reports (DS218play startup, HEIC previews) and library cleanup needs:
+
+- [x] **Fault-tolerant scans** — per-item try/except with a failed-items report; DSM pagination
+      fallback; throttled session cleanup (rev-14).
+- [x] **Re-analysis on demand** — `POST /api/items/{id}/reanalyze` for single checks, vision
+      (cache-bypassing), or the full set; honest partial-score chips (rev-14/16).
+- [x] **Startup robustness** — `find_python()` probes multiple runtime locations; post-start
+      health check surfaces early crashes with a log tail instead of a fake "started" (rev-15/17).
+- [x] **Pixel-level technical checks** — one 480x360 grayscale frame per item feeds luma
+      statistics (black frame, exposure) and a pure-Python Laplacian variance (blur); the same
+      frame block-averages to 9x8 for the duplicate dHash. Blur threshold configurable via
+      `scoring.blur_variance_threshold` with a Settings slider (rev-16/17).
+- [x] **HEIC preview fallback chain** — viewer falls back file → thumbnail → error; FFmpeg
+      failures log their stderr tail; `-pix_fmt yuv420p` for 10-bit HEIC (rev-16).
+- [x] **Duplicates comparison workspace** — dedicated tab (`GET /api/duplicates`): layered
+      (opacity blend) and slider (wipe) comparison modes, per-side metadata panels, candidate
+      pickers for larger groups, and keep-left/keep-right actions that delete the other copy
+      behind the usual confirmation + write-permission gate; `delete_item` now also prunes the
+      item from other duplicate groups (rev-17).
+- [x] **WebP-aware compression UX** — files already in WebP never get a compression estimate or
+      button (the backend rejects them anyway) (rev-17).
+
 ## Phase 5 — SynoCommunity publication
 
 - GitHub Actions build pipeline; release artifacts.

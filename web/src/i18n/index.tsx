@@ -18,6 +18,7 @@ export const en = {
   appTitle: "PhotoSift",
   navDashboard: "Dashboard",
   navBrowser: "Browse",
+  navDuplicates: "Duplicates",
   navCompress: "Compress",
   navSettings: "Settings",
   navLogs: "Logs",
@@ -92,6 +93,26 @@ export const en = {
   deleting: "Deleting…",
   deleteDone: "File deleted.",
   deleteFailed: "Deletion failed.",
+
+  // Duplicates comparison workspace
+  duplicatesEmpty: "No duplicate groups found. Run a scan first.",
+  duplicatesGroupCount: "{count} groups",
+  duplicatesGroupLabel: "Group {n}",
+  duplicatesMemberCount: "{count} items",
+  compareLayered: "Layered mode",
+  compareSlider: "Slider mode",
+  layeredOpacity: "Top image opacity",
+  sliderPosition: "Comparison position",
+  sideLeft: "Left",
+  sideRight: "Right",
+  dupDimensions: "Dimensions",
+  dupDate: "Date",
+  dupScoreLabel: "Score",
+  keepLeft: "Keep left",
+  keepRight: "Keep right",
+  keepBoth: "Keep both",
+  keptBoth: "Both copies kept.",
+  deletedOk: "Deleted: {path}",
   writePermissionHint:
     "Compression and deletion require write permission on the media folder for the PhotoSift service account (sc-photosift). Grant it before using these features.",
 
@@ -228,6 +249,9 @@ export const en = {
   scanWorkers: "Parallel analysis workers",
   scanWorkersHelp:
     "How many items are analyzed at the same time during a scan. More workers finish scans faster but use more CPU; lower it if the NAS feels busy while scanning. Valid range: 1–32. Default: 4.",
+  blurThreshold: "Blur sharpness threshold",
+  blurThresholdHelp:
+    "Laplacian-variance cutoff for the blur check, measured on a downscaled 480x360 frame. Lower values flag fewer images as blurry; raise it if genuinely soft photos still pass. The per-item measured value is shown in the item's check details — tune from there. Default: 100.",
   save: "Save",
   saved: "Settings saved.",
 
@@ -244,6 +268,7 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   appTitle: "PhotoSift",
   navDashboard: "Áttekintés",
   navBrowser: "Böngészés",
+  navDuplicates: "Duplikátumok",
   navCompress: "Tömörítés",
   navSettings: "Beállítások",
   navLogs: "Logok",
@@ -319,6 +344,26 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   deleting: "Törlés…",
   deleteDone: "A fájl törölve.",
   deleteFailed: "A törlés sikertelen.",
+
+  // Duplicates comparison workspace
+  duplicatesEmpty: "Nincs duplikátum-csoport. Futtass először szkennelést.",
+  duplicatesGroupCount: "{count} csoport",
+  duplicatesGroupLabel: "{n}. csoport",
+  duplicatesMemberCount: "{count} elem",
+  compareLayered: "Réteges mód",
+  compareSlider: "Csúszka mód",
+  layeredOpacity: "Felső kép átlátszósága",
+  sliderPosition: "Összehasonlítás pozíciója",
+  sideLeft: "Bal",
+  sideRight: "Jobb",
+  dupDimensions: "Méretek",
+  dupDate: "Dátum",
+  dupScoreLabel: "Pontszám",
+  keepLeft: "Bal oldali megtartása",
+  keepRight: "Jobb oldali megtartása",
+  keepBoth: "Mindkettő megtartása",
+  keptBoth: "Mindkét másolat megtartva.",
+  deletedOk: "Törölve: {path}",
   writePermissionHint:
     "A tömörítés és a törlés írásjogot igényel a média mappára a PhotoSift szolgáltatásfióknál (sc-photosift). Engedélyezd ezeket mielőtt használod a funkciókat.",
 
@@ -456,6 +501,9 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   scanWorkers: "Párhuzamos elemzési szálak",
   scanWorkersHelp:
     "Hány elemet elemez egyszerre egy vizsgálat közben. Több szál gyorsabb vizsgálatot ad, de nagyobb a CPU-terhelés; csökkentsd, ha a NAS terhesnek tűnik szkennelés közben. Érvényes tartomány: 1–32. Alapértelmezés: 4.",
+  blurThreshold: "Homályélességi küszöb",
+  blurThresholdHelp:
+    "A Laplacian-variancia küszöb a homály-ellenőrzéshez, 480x360-as átméretezett kereten mérve. Alacsonyabb érték kevesebb képet jelöl homályosnak; emeld meg, ha valóban lágy fotók mégis átmennek. Az egyes elemek mért értéke a check részleteiben látszik — onnan hangold. Alapértelmezés: 100.",
   save: "Mentés",
   saved: "A beállítások mentése kész.",
 

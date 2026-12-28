@@ -1245,3 +1245,36 @@ class TestSessionCleanup:
         payload = json.loads(response.body)
         item = next(i for i in payload["items"] if i["item_id"] == "a")
         assert item["checks"] == [{"check_name": "blur", "passed": True}]
+
+
+class TestDuplicatesEndpoint:
+    def test_requires_auth(self, env):
+        assert get(env.app, "/api/duplicates").status == 401
+
+    def test_groups_with_members_and_scores(self, env):
+        token = setup_admin(env.app)
+        seed_item(env.scan_store, "a", score=0.8, category="keep")
+        seed_item(env.scan_store, "b", score=0.3, category="review")
+        env.scan_store.replace_duplicate_groups([("a", ["a", "b"])])
+        response = get(env.app, "/api/duplicates", token)
+        assert response.status == 200
+        payload = json.loads(response.body)
+        assert len(payload["groups"]) == 1
+        members = {m["item_id"]: m for m in payload["groups"][0]["members"]}
+        assert set(members) == {"a", "b"}
+        assert members["a"]["total_score"] == pytest.approx(0.8)
+        assert members["b"]["path"]
+
+    def test_empty_when_no_groups(self, env):
+        token = setup_admin(env.app)
+        seed_item(env.scan_store, "a")
+        payload = json.loads(get(env.app, "/api/duplicates", token).body)
+        assert payload["groups"] == []
+
+    def test_group_below_two_members_omitted(self, env):
+        token = setup_admin(env.app)
+        seed_item(env.scan_store, "a")
+        # A stale reference to a deleted item must not surface as a group.
+        env.scan_store.replace_duplicate_groups([("a", ["a", "ghost"])])
+        payload = json.loads(get(env.app, "/api/duplicates", token).body)
+        assert payload["groups"] == []

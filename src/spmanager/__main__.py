@@ -34,6 +34,7 @@ from .api.app import App
 from .api.auth import AuthStore
 from .api.server import AppServer
 from .api.settings import SettingsStore
+from .checks import CheckConfig
 from .dsm.client import DsmClient, DsmCredentials
 from .dsm.photos import SynologyPhotosSource
 from .ffmpeg import SubprocessRunner
@@ -269,6 +270,7 @@ def _build_scanner_factory(
             )
 
         scoring_config: ScoringConfig | None = None
+        check_config = CheckConfig()
         scoring = settings_store.get("scoring")
         if isinstance(scoring, dict):
             scoring_config = ScoringConfig(
@@ -276,12 +278,22 @@ def _build_scanner_factory(
                 keep_threshold=float(scoring.get("keep_threshold", 0.65)),
                 review_threshold=float(scoring.get("review_threshold", 0.40)),
             )
+            # Blur sharpness threshold (Laplacian variance) is resolution-
+            # dependent; expose it so users can tune it from observed values.
+            raw_blur = scoring.get("blur_variance_threshold")
+            if (
+                isinstance(raw_blur, (int, float))
+                and not isinstance(raw_blur, bool)
+                and raw_blur > 0
+            ):
+                check_config = CheckConfig(blur_variance_threshold=float(raw_blur))
 
         workers = _scan_workers_setting(settings_store)
         logger.info("Scan analysis workers: %d", workers)
         return IncrementalScanner(
             source,
             scan_store,
+            config=check_config,
             probe_runner=SubprocessRunner(),
             analyzer=analyzer,
             scoring_config=scoring_config,

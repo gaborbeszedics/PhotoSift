@@ -117,9 +117,25 @@ Local account system: first-run admin setup, PBKDF2-hashed passwords, session to
   native player.
 - For images, a **WebP compression estimate** panel shows the current format/size next to the
   estimated WebP size and the savings percentage (computed by an actual FFmpeg conversion).
+  Files that are **already WebP** never get the panel — re-encoding a lossy WebP only loses more
+  quality, and the backend rejects such conversions.
 - A **Compress** button runs that conversion for real: FFmpeg writes a side-by-side `<name>.webp`
   next to the original (the original is kept until you delete it separately) and reports the new
   size and savings. Requires write permission on the media folder (see safety guarantees).
+
+### Duplicates workspace
+
+- A dedicated **Duplicates** tab lists every duplicate group found by the perceptual dHash
+  clustering; groups with fewer than two surviving members are hidden automatically.
+- Two candidates are compared side by side in two modes:
+  - **Layered mode** stacks both images and blends the top one with an opacity slider, so
+    differences show through as ghosting.
+  - **Slider mode** wipes between the two images with a draggable position slider.
+- Thin metadata panels on both sides show path, size, dimensions, date, score and category; when
+  a group has more than two members, dropdowns pick which candidate goes on which side.
+- Actions: **Keep left** / **Keep right** permanently delete the other file (confirmation dialog
+  + write-permission gate, same guarantees as any deletion), **Keep both** moves on to the next
+  group without touching anything.
 
 ### Settings
 
@@ -129,7 +145,9 @@ Local account system: first-run admin setup, PBKDF2-hashed passwords, session to
 - Vision endpoint configuration with model discovery and connection test, plus an **AI response
   language** selector: the vision model writes descriptions and tags in the chosen language
   (`Auto` follows the interface locale, or pin `English` / `Magyar`).
-- Scoring: keep/review thresholds, semantic weight, parallel analysis workers.
+- Scoring: keep/review thresholds, semantic weight, parallel analysis workers, and the **blur
+  sharpness threshold** (Laplacian-variance cutoff for the blur check; tune it from the measured
+  per-item values shown in the check details).
 - Two-column card layout on wide screens.
 
 ### Logs
@@ -165,6 +183,7 @@ All endpoints require a session token (`Authorization: Bearer …`); media endpo
 | `GET /api/auth/me` | Current user |
 | `GET /api/items` | List items (category/score/review filters, search, pagination); rows include a compact per-item check summary |
 | `GET /api/items/{id}` | Full detail: metadata, score, checks, semantics, duplicates |
+| `GET /api/duplicates` | Duplicate groups with full member details (comparison workspace) |
 | `POST /api/items/{id}/reanalyze` | Re-run one analysis (`target`: `all`, `vision`, or a check name) and rescore the item |
 | `PUT /api/items/{id}/review` | Set review state |
 | `GET /api/items/{id}/thumbnail` | On-demand JPEG preview frame (FFmpeg); cached by the browser (`Cache-Control`) |

@@ -180,6 +180,71 @@ class TestDhashStorage:
         assert store.get_duplicate_groups() == []
 
 
+class TestDeleteItemDuplicateCleanup:
+    def _add(self, store, item_id):
+        item = make_item(item_id)
+        store.upsert_item(
+            item.item_id, item.path, item.media_type, item.size_bytes, item.modified_at
+        )
+
+    def test_delete_anchor_removes_group(self, store):
+        for i in ("a", "b"):
+            self._add(store, i)
+        store.replace_duplicate_groups([("a", ["a", "b"])])
+        assert store.delete_item("a") is True
+        assert store.get_duplicate_groups() == []
+
+    def test_delete_member_drops_it_from_other_group(self, store):
+        for i in ("a", "b", "c"):
+            self._add(store, i)
+        store.replace_duplicate_groups([("a", ["a", "b", "c"])])
+        assert store.delete_item("b") is True
+        assert store.get_duplicate_groups() == [("a", ["a", "c"])]
+
+    def test_group_falling_below_two_members_is_dropped(self, store):
+        for i in ("a", "b"):
+            self._add(store, i)
+        store.replace_duplicate_groups([("a", ["a", "b"])])
+        assert store.delete_item("b") is True
+        assert store.get_duplicate_groups() == []
+
+
+class TestDuplicateGroupsDetailed:
+    def _add(self, store, item_id, score=None):
+        item = make_item(item_id)
+        store.upsert_item(
+            item.item_id, item.path, item.media_type, item.size_bytes, item.modified_at
+        )
+        if score is not None:
+            store.save_item_score(item_id, score, "keep", None)
+
+    def test_members_joined_with_scores(self, store):
+        self._add(store, "a", score=0.8)
+        self._add(store, "b")
+        store.replace_duplicate_groups([("a", ["a", "b"])])
+        groups = store.get_duplicate_groups_detailed()
+        assert len(groups) == 1
+        assert groups[0]["anchor_id"] == "a"
+        members = {m["item_id"]: m for m in groups[0]["members"]}
+        assert set(members) == {"a", "b"}
+        assert members["a"]["total_score"] == pytest.approx(0.8)
+        assert members["b"]["total_score"] is None
+
+    def test_missing_member_skipped(self, store):
+        self._add(store, "a")
+        self._add(store, "b")
+        # Group references a third item that was never stored (deleted earlier).
+        store.replace_duplicate_groups([("a", ["a", "b", "ghost"])])
+        groups = store.get_duplicate_groups_detailed()
+        assert len(groups) == 1
+        assert {m["item_id"] for m in groups[0]["members"]} == {"a", "b"}
+
+    def test_group_below_two_members_dropped(self, store):
+        self._add(store, "a")
+        store.replace_duplicate_groups([("a", ["a", "ghost"])])
+        assert store.get_duplicate_groups_detailed() == []
+
+
 class TestSemanticCache:
     def test_roundtrip(self, store):
         store.save_semantic_cache("key1", '{"quality_score": 0.8}')

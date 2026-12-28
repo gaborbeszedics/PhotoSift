@@ -6,6 +6,7 @@ import AuthGate from "./pages/AuthGate";
 import Browser from "./pages/Browser";
 import CompressPage from "./pages/CompressPage";
 import Dashboard from "./pages/Dashboard";
+import DuplicatesPage from "./pages/DuplicatesPage";
 import ItemDetail from "./pages/ItemDetail";
 import LogsPage from "./pages/LogsPage";
 import SettingsPage from "./pages/SettingsPage";
@@ -73,6 +74,7 @@ export default function App() {
           }
         />
       )}
+      {view.name === "duplicates" && <DuplicatesPage client={client} />}
       {view.name === "compress" && <CompressPage client={client} />}
       {view.name === "item" && view.itemId && (
         <ItemDetail

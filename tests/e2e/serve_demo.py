@@ -84,6 +84,19 @@ def seed(store: ScanStore) -> None:
         '"description": "A sunset over the beach with warm colors.", '
         '"tags": ["sunset", "beach", "nature"], "issues": []}',
     )
+    # A duplicate pair so the Duplicates tab has something to compare.
+    for item_id in ("burst-01", "burst-02"):
+        store.upsert_item(
+            item_id,
+            f"/photos/demo/{item_id}.jpg",
+            MediaType.PHOTO,
+            3_500_000,
+            now,
+            width=4000,
+            height=3000,
+        )
+        store.save_item_score(item_id, 0.7, "review", None, "{}")
+    store.replace_duplicate_groups([("burst-01", ["burst-01", "burst-02"])])
 
 
 def main() -> None:

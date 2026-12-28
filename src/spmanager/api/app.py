@@ -300,6 +300,7 @@ class App:
         add("GET", "/api/auth/me", self._auth_me)
         add("GET", "/api/items", self._list_items)
         add("GET", "/api/items/{item_id}", self._get_item)
+        add("GET", "/api/duplicates", self._list_duplicates)
         add("POST", "/api/items/{item_id}/reanalyze", self._reanalyze_item)
         add("PUT", "/api/items/{item_id}/review", self._set_review)
         add("GET", "/api/stats", self._stats)
@@ -477,6 +478,16 @@ class App:
         if detail is None:
             raise ApiError(404, "item not found")
         return Response.json(detail)
+
+    def _list_duplicates(self, request: Request, params: dict[str, str]) -> Response:
+        """Duplicate groups with full member details for the comparison workspace.
+
+        Groups whose members dropped below two (e.g. after a deletion) are
+        omitted; members are joined with their scores so the UI can show which
+        copy is worth keeping.
+        """
+        groups = self._scan_store.get_duplicate_groups_detailed()
+        return Response.json({"groups": groups})
 
     def _reanalyze_item(self, request: Request, params: dict[str, str]) -> Response:
         """Re-run one (or all) analyses for a single item and rescore it.

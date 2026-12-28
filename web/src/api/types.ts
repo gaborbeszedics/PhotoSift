@@ -30,6 +30,28 @@ export interface ItemListResponse {
   offset: number;
 }
 
+/** One member of a duplicate group (GET /api/duplicates). */
+export interface DuplicateMember {
+  item_id: string;
+  path: string;
+  media_type: string;
+  size_bytes: number;
+  modified_at: number;
+  width: number | null;
+  height: number | null;
+  duration_seconds: number | null;
+  review_status: string;
+  total_score: number | null;
+  category: string | null;
+  hard_rule: string | null;
+}
+
+/** A duplicate group with its surviving members (GET /api/duplicates). */
+export interface DuplicateGroup {
+  anchor_id: string;
+  members: DuplicateMember[];
+}
+
 export interface CheckRow {
   check_name: string;
   passed: number;

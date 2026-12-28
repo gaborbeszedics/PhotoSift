@@ -135,6 +135,36 @@ def test_scanner_factory_builds_incremental_scanner(tmp_path: Path) -> None:
         settings_store.close()
 
 
+def test_scanner_factory_picks_up_blur_threshold(tmp_path: Path) -> None:
+    """``scoring.blur_variance_threshold`` overrides the default blur cutoff."""
+    from spmanager.__main__ import _build_scanner_factory
+
+    config = RuntimeConfig(
+        data_dir=tmp_path,
+        host="127.0.0.1",
+        port=0,
+        dsm_host="nas.local",
+        dsm_account="svc",
+        dsm_password="secret",
+        dsm_folder_id="album-1",
+    )
+    settings_store = SettingsStore(tmp_path / "settings.db")
+    scan_store = ScanStore(tmp_path / "scan.db")
+    try:
+        # Default when the setting is absent or invalid.
+        factory = _build_scanner_factory(config, scan_store, settings_store)
+        assert factory()._config.blur_variance_threshold == 100.0
+        settings_store.set("scoring", {"blur_variance_threshold": 250})
+        assert factory()._config.blur_variance_threshold == 250.0
+        settings_store.set("scoring", {"blur_variance_threshold": 0})  # invalid -> default
+        assert factory()._config.blur_variance_threshold == 100.0
+        settings_store.set("scoring", {"blur_variance_threshold": "many"})  # wrong type
+        assert factory()._config.blur_variance_threshold == 100.0
+    finally:
+        scan_store.close()
+        settings_store.close()
+
+
 def test_resolve_response_language(tmp_path: Path) -> None:
     from spmanager.__main__ import _resolve_response_language
 
