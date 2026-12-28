@@ -18,6 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ApiClient } from "../api/client";
 import type { CompressEstimate, ItemRow } from "../api/types";
+import PaginationControls from "../components/PaginationControls";
 import { formatBytes, middleEllipsis } from "../format";
 import { useI18n } from "../i18n";
 
@@ -25,9 +26,7 @@ interface CompressPageProps {
   client: ApiClient;
 }
 
-/** Extensions the backend can convert to WebP (mirrors IMAGE_EXTS in app.py). */
-const COMPRESSIBLE_EXTS = new Set([".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".tif", ".gif"]);
-const PAGE_SIZE = 500;
+const PAGE_SIZE = 50;
 const ESTIMATE_CONCURRENCY = 4;
 const COMPRESS_CONCURRENCY = 2;
 
@@ -41,13 +40,16 @@ function extOf(path: string): string {
 }
 
 /**
- * Dedicated WebP compression workspace: lists every compressible image, lets the
- * user select any subset (or all), shows per-item estimates and the total savings
- * for the selection, and compresses the selected items in bulk.
+ * Dedicated WebP compression workspace: lists compressible images one page at a
+ * time (server-side ``compressible`` filter), lets the user select any subset
+ * (per page or globally across all pages), shows per-item estimates and the total
+ * savings for the selection, and compresses the selected items in bulk.
  */
 export default function CompressPage({ client }: CompressPageProps) {
   const { t } = useI18n();
   const [items, setItems] = useState<ItemRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -62,23 +64,21 @@ export default function CompressPage({ client }: CompressPageProps) {
   estimateStatesRef.current = estimateStates;
   const inFlightEstimate = useRef<Set<string>>(new Set());
 
-  // Load every compressible image, paginating past the 500-item API cap.
+  // Load one page of compressible images; the backend applies the extension filter.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       setLoading(true);
       setError(null);
       try {
-        const all: ItemRow[] = [];
-        let offset = 0;
-        for (;;) {
-          const res = await client.getItems({ limit: PAGE_SIZE, offset });
-          all.push(...res.items);
-          offset += res.items.length;
-          if (res.items.length === 0 || offset >= res.total) break;
-        }
+        const res = await client.getItems({
+          compressible: true,
+          limit: PAGE_SIZE,
+          offset,
+        });
         if (!cancelled) {
-          setItems(all.filter((i) => COMPRESSIBLE_EXTS.has(extOf(i.path))));
+          setItems(res.items);
+          setTotal(res.total);
         }
       } catch (err) {
         if (!cancelled) setError(String(err));
@@ -89,7 +89,7 @@ export default function CompressPage({ client }: CompressPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [client]);
+  }, [client, offset]);
 
   // Fetch estimates for selected items that do not have one yet. Ids are reserved
   // in ``inFlightEstimate`` synchronously so overlapping runs never duplicate work.
@@ -141,10 +141,46 @@ export default function CompressPage({ client }: CompressPageProps) {
     });
   };
 
-  const allSelected = items.length > 0 && selected.size === items.length;
-  const toggleAll = () => {
-    setSelected(allSelected ? new Set() : new Set(items.map((i) => i.item_id)));
+  // Header checkbox toggles every row on the current page.
+  const pageAllSelected = items.length > 0 && items.every((i) => selected.has(i.item_id));
+  const togglePage = () => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (pageAllSelected) {
+        for (const item of items) next.delete(item.item_id);
+      } else {
+        for (const item of items) next.add(item.item_id);
+      }
+      return next;
+    });
   };
+
+  // "Select all" selects every compressible image across all pages by fetching
+  // ids in bulk; clicking it again clears the selection.
+  const allGloballySelected = total > 0 && selected.size >= total;
+  const [selectingAll, setSelectingAll] = useState(false);
+  const toggleSelectAll = useCallback(async () => {
+    if (allGloballySelected) {
+      setSelected(new Set());
+      return;
+    }
+    setSelectingAll(true);
+    try {
+      const ids: string[] = [];
+      let fetchOffset = 0;
+      for (;;) {
+        const res = await client.getItems({ compressible: true, limit: 500, offset: fetchOffset });
+        for (const item of res.items) ids.push(item.item_id);
+        fetchOffset += res.items.length;
+        if (res.items.length === 0 || fetchOffset >= res.total) break;
+      }
+      setSelected(new Set(ids));
+    } catch (err) {
+      setSnack({ ok: false, text: String(err) });
+    } finally {
+      setSelectingAll(false);
+    }
+  }, [allGloballySelected, client]);
 
   // Aggregate savings over the selected items that have a successful estimate.
   const summary = useMemo(() => {
@@ -196,13 +232,13 @@ export default function CompressPage({ client }: CompressPageProps) {
     });
   }, [selected, compressed, client, t]);
 
-  if (loading) {
+  if (loading && items.length === 0) {
     return <LinearProgress />;
   }
   if (error) {
     return <Alert severity="error">{error}</Alert>;
   }
-  if (items.length === 0) {
+  if (total === 0) {
     return <Alert severity="info">{t("compressNoItems")}</Alert>;
   }
 
@@ -212,8 +248,8 @@ export default function CompressPage({ client }: CompressPageProps) {
         <Typography variant="h5">{t("navCompress")}</Typography>
         <Chip label={t("compressSelectedCount", { count: String(selected.size) })} size="small" />
         <Box sx={{ flexGrow: 1 }} />
-        <Button onClick={toggleAll} size="small">
-          {allSelected ? t("compressClearSelection") : t("compressSelectAll")}
+        <Button disabled={selectingAll} onClick={() => void toggleSelectAll()} size="small">
+          {allGloballySelected ? t("compressClearSelection") : t("compressSelectAll")}
         </Button>
         <Button
           variant="contained"
@@ -248,9 +284,9 @@ export default function CompressPage({ client }: CompressPageProps) {
               <TableCell padding="checkbox">
                 <Checkbox
                   size="small"
-                  checked={allSelected}
-                  indeterminate={selected.size > 0 && !allSelected}
-                  onChange={toggleAll}
+                  checked={pageAllSelected}
+                  indeterminate={!pageAllSelected && items.some((i) => selected.has(i.item_id))}
+                  onChange={togglePage}
                   inputProps={{ "aria-label": t("compressSelectAll") }}
                 />
               </TableCell>
@@ -317,6 +353,12 @@ export default function CompressPage({ client }: CompressPageProps) {
           </TableBody>
         </Table>
       </Paper>
+
+      <PaginationControls
+        page={Math.floor(offset / PAGE_SIZE) + 1}
+        pageCount={Math.max(1, Math.ceil(total / PAGE_SIZE))}
+        onChange={(page) => setOffset((page - 1) * PAGE_SIZE)}
+      />
 
       <Paper sx={{ p: 2 }}>
         <Typography variant="subtitle1">

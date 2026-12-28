@@ -31,6 +31,8 @@ export interface ItemQuery {
   max_score?: number;
   review_status?: ReviewStatus;
   q?: string;
+  /** Restrict to images the WebP converter can handle (compression workspace). */
+  compressible?: boolean;
   limit?: number;
   offset?: number;
 }

@@ -247,6 +247,24 @@ class TestItemsEndpoints:
         assert len(payload["items"]) == 2
         assert payload["total"] == 5
 
+    def test_list_items_compressible_filter(self, env):
+        token = setup_admin(env.app)
+        for item_id, ext in (("jpg1", "jpg"), ("heic1", "heic"), ("vid1", "mp4")):
+            item = make_item(item_id)
+            env.scan_store.upsert_item(
+                item.item_id,
+                f"/photos/{item_id}.{ext}",
+                item.media_type,
+                item.size_bytes,
+                item.modified_at,
+            )
+        payload = json.loads(get(env.app, "/api/items?compressible=1", token=token).body)
+        assert [i["item_id"] for i in payload["items"]] == ["jpg1"]
+        assert payload["total"] == 1
+        # Without the filter every seeded item is returned.
+        payload = json.loads(get(env.app, "/api/items", token=token).body)
+        assert payload["total"] == 3
+
     def test_invalid_query_param_400(self, env):
         token = setup_admin(env.app)
         assert get(env.app, "/api/items?limit=abc", token=token).status == 400

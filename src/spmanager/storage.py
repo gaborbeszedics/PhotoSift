@@ -403,6 +403,7 @@ class ScanStore:
         max_score: float | None,
         review_status: str | None,
         search: str | None,
+        path_exts: frozenset[str] | None = None,
     ) -> tuple[str, list[object]]:
         clauses: list[str] = []
         params: list[object] = []
@@ -421,6 +422,11 @@ class ScanStore:
         if search:
             clauses.append("i.path LIKE ?")
             params.append(f"%{search}%")
+        if path_exts:
+            # Case-insensitive suffix match per extension, OR-ed together.
+            ext_clauses = " OR ".join(["LOWER(i.path) LIKE ?"] * len(path_exts))
+            clauses.append(f"({ext_clauses})")
+            params.extend(f"%{ext}" for ext in sorted(path_exts))
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         return where, params
 
@@ -432,12 +438,13 @@ class ScanStore:
         max_score: float | None = None,
         review_status: str | None = None,
         search: str | None = None,
+        path_exts: frozenset[str] | None = None,
         limit: int = 50,
         offset: int = 0,
     ) -> list[sqlite3.Row]:
         """List items joined with their scores; unscored items have NULL score fields."""
         where, params = self._build_item_filters(
-            category, min_score, max_score, review_status, search
+            category, min_score, max_score, review_status, search, path_exts
         )
         rows = self._conn.query_all(
             f"""
@@ -462,10 +469,11 @@ class ScanStore:
         max_score: float | None = None,
         review_status: str | None = None,
         search: str | None = None,
+        path_exts: frozenset[str] | None = None,
     ) -> int:
         """Count items matching the same filters as :meth:`list_items` (no pagination)."""
         where, params = self._build_item_filters(
-            category, min_score, max_score, review_status, search
+            category, min_score, max_score, review_status, search, path_exts
         )
         row = self._conn.query_one(
             f"""

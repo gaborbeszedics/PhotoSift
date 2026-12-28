@@ -438,12 +438,18 @@ class App:
         search = query.get("q")
         min_score = self._query_float(query, "min_score")
         max_score = self._query_float(query, "max_score")
+        # compressible=1 restricts the list to images the WebP converter can
+        # handle, so the compression workspace paginates server-side instead
+        # of downloading (and rendering) the whole library.
+        compressible = query.get("compressible", "").strip().lower() in ("1", "true", "yes")
+        path_exts = IMAGE_EXTS if compressible else None
         rows = self._scan_store.list_items(
             category=category,
             min_score=min_score,
             max_score=max_score,
             review_status=review_status,
             search=search,
+            path_exts=path_exts,
             limit=limit,
             offset=offset,
         )
@@ -453,6 +459,7 @@ class App:
             max_score=max_score,
             review_status=review_status,
             search=search,
+            path_exts=path_exts,
         )
         # Attach a compact per-item check summary in one batch query so the
         # browse table can render check chips without N+1 detail requests.

@@ -21,8 +21,7 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
-import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
+
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -40,6 +39,7 @@ import {
 } from "../format";
 import { useI18n } from "../i18n";
 import MediaViewer from "../components/MediaViewer";
+import PaginationControls from "../components/PaginationControls";
 import Thumbnail from "../components/Thumbnail";
 
 interface BrowserProps {
@@ -348,23 +348,11 @@ export default function Browser({ client, onOpenItem }: BrowserProps) {
         </Alert>
       </Snackbar>
 
-      <Box sx={{ display: "flex", alignItems: "center", gap: 1, justifyContent: "flex-end" }}>
-        <Typography variant="body2" color="text.secondary">
-          {currentPage} / {pageCount}
-        </Typography>
-        <IconButton
-          disabled={offset === 0}
-          onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-        >
-          <ArrowBackIcon />
-        </IconButton>
-        <IconButton
-          disabled={offset + PAGE_SIZE >= total}
-          onClick={() => setOffset(offset + PAGE_SIZE)}
-        >
-          <ArrowForwardIcon />
-        </IconButton>
-      </Box>
+      <PaginationControls
+        page={currentPage}
+        pageCount={pageCount}
+        onChange={(page) => setOffset((page - 1) * PAGE_SIZE)}
+      />
     </Box>
   );
 }

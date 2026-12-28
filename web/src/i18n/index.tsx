@@ -148,6 +148,12 @@ export const en = {
   columnChecks: "Checks",
   checksNone: "No checks yet",
   checkVision: "AI",
+
+  // Shared pagination controls
+  paginationFirst: "First page",
+  paginationLast: "Last page",
+  paginationGoTo: "Go to page…",
+  paginationOf: "Page {page} of {count}",
   previous: "Previous",
   next: "Next",
   noItems: "No items match the current filters.",
@@ -423,6 +429,12 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   columnChecks: "Vizsgálatok",
   checksNone: "Még nincs vizsgálat",
   checkVision: "AI",
+
+  // Megosztott lapozás-vezérlés
+  paginationFirst: "Első oldal",
+  paginationLast: "Utolsó oldal",
+  paginationGoTo: "Ugrás oldalra…",
+  paginationOf: "{page} / {count}. oldal",
   previous: "Előző",
   next: "Következő",
   noItems: "Nincs a szűrőknek megfelelő elem.",
