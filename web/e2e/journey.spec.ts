@@ -146,20 +146,16 @@ test("DSM connection settings save shows a confirmation", async ({ page }) => {
   const dsmCard = page
     .getByText("Synology Photos connection")
     .locator("xpath=ancestor::div[contains(@class,'MuiPaper')]");
-  await dsmCard.getByLabel("NAS host or address").fill("192.168.55.99");
-  await dsmCard.getByLabel("Account").fill("photosift-svc");
-  // The visibility toggle button shares the "Password" label, so target the input.
-  await dsmCard.getByRole("textbox", { name: "Password" }).fill("secret-password");
-  await dsmCard.getByLabel("Photos folder ID").fill("album-42");
+  // The DSM API source is gone; the card only offers the local folder path.
+  // Save without changing the folder so no switch confirmation appears.
+  const folderInput = dsmCard.getByLabel("Local folder path");
+  const original = await folderInput.inputValue();
   await dsmCard.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Settings saved.")).toBeVisible({ timeout: 10_000 });
-  // Reload: the password comes back in clear text (revealed via the eye toggle),
-  // other fields persist.
+  // Reload: the folder path persists.
   await page.reload();
   await page.getByRole("tab", { name: "Settings" }).click();
-  await expect(dsmCard.getByLabel("NAS host or address")).toHaveValue("192.168.55.99");
-  await expect(dsmCard.getByRole("textbox", { name: "Password" })).toHaveValue("secret-password");
-  await expect(dsmCard.getByLabel("Photos folder ID")).toHaveValue("album-42");
+  await expect(dsmCard.getByLabel("Local folder path")).toHaveValue(original);
 });
 
 test("DSM connection test reports failures inline", async ({ page }) => {
@@ -168,12 +164,10 @@ test("DSM connection test reports failures inline", async ({ page }) => {
   const dsmCard = page
     .getByText("Synology Photos connection")
     .locator("xpath=ancestor::div[contains(@class,'MuiPaper')]");
-  await dsmCard.getByLabel("NAS host or address").fill("127.0.0.1");
-  await dsmCard.getByLabel("Account").fill("nobody");
-  await dsmCard.getByRole("textbox", { name: "Password" }).fill("wrong");
-  await dsmCard.getByLabel("Photos folder ID").fill("photo");
+  // A nonexistent local folder must fail the connection test inline.
+  await dsmCard.getByLabel("Local folder path").fill("/nonexistent-folder-xyz");
   await dsmCard.getByRole("button", { name: "Test connection" }).click();
-  // The demo backend cannot reach a real NAS: an error alert must appear.
+  // The demo backend cannot read that folder: an error alert must appear.
   await expect(dsmCard.locator(".MuiAlert-standardError")).toBeVisible({ timeout: 15_000 });
 });
 
