@@ -193,10 +193,12 @@ def extract_jpeg_frame(
 def extract_gray_bytes(
     path: str, runner: CommandRunner, *, width: int = 9, height: int = 8, ffmpeg_bin: str = "ffmpeg"
 ) -> bytes | None:
-    """Extract one downscaled grayscale frame as raw bytes (for dHash).
+    """Extract one downscaled grayscale frame as raw bytes.
 
-    Returns ``None`` when extraction fails. The 9x8 geometry yields 72 bytes,
-    enough for a 64-bit difference hash (see :mod:`spmanager.duplicates`).
+    Returns ``None`` when extraction fails or the decoder produced too little
+    data. The default 9x8 geometry yields 72 bytes (dHash input); the scanner
+    requests a larger frame for pixel-level checks (see
+    ``checks.PIXEL_FRAME_WIDTH/HEIGHT``).
     """
     try:
         rc, data, stderr = runner.run_bytes(

@@ -36,7 +36,10 @@ A complete tour of everything PhotoSift does today. For the *why* behind design 
 | Near-duplicate | 64-bit dHash perceptual hashing + clustering into duplicate groups |
 
 Each check emits a normalized sub-score and a pass/fail status; results are stored per item and
-shown in the UI with full explanations.
+shown in the UI with full explanations. Black frame, blur and exposure are measured from a single
+downscaled (480x360) grayscale frame per item — luma statistics plus a pure-Python Laplacian
+variance — so no native image libraries are needed on the NAS; the same frame feeds the duplicate
+dHash after block-averaging to 9x8.
 
 ## 3. Semantic AI layer (optional)
 

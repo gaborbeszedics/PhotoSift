@@ -1,8 +1,9 @@
 """Technical quality checks (docs/04-scoring-system.md, layer 1).
 
 Checks operate on lightweight numeric summaries of media items so they can run
-on the NAS without heavy native dependencies (ADR-0009). Pixel-level analysis
-is delegated to FFmpeg in later steps; this module implements the pure-logic
+on the NAS without heavy native dependencies (ADR-0009). Pixel-level inputs
+(luma statistics, Laplacian variance) are computed from a single small
+grayscale frame extracted via FFmpeg; this module implements the pure-logic
 core that is fully unit-testable.
 """
 
@@ -19,6 +20,19 @@ DEFAULT_MIN_VIDEO_DURATION_SECONDS = 5.0
 DEFAULT_MAX_VIDEO_DURATION_SECONDS = 3 * 3600.0
 DEFAULT_MIN_DIMENSION_PX = 64
 
+#: Geometry of the grayscale frame used for pixel-level checks. One FFmpeg
+#: pass produces this frame; its statistics feed black_frame, blur and
+#: exposure, and (block-averaged to 9x8) the duplicate dHash. 480x360 keeps
+#: the pure-Python Laplacian pass well under a second even on slow NAS CPUs.
+PIXEL_FRAME_WIDTH = 480
+PIXEL_FRAME_HEIGHT = 360
+
+#: Laplacian-variance cutoff for the blur check. Calibrated for the 480x360
+#: pixel frame (a common practice: resize before measuring); real per-item
+#: values are stored in the check details so the threshold can be tuned from
+#: observed data.
+DEFAULT_BLUR_VARIANCE_THRESHOLD = 100.0
+
 
 @dataclass(frozen=True)
 class CheckConfig:
@@ -27,6 +41,7 @@ class CheckConfig:
     min_video_duration_seconds: float = DEFAULT_MIN_VIDEO_DURATION_SECONDS
     max_video_duration_seconds: float = DEFAULT_MAX_VIDEO_DURATION_SECONDS
     min_dimension_px: int = DEFAULT_MIN_DIMENSION_PX
+    blur_variance_threshold: float = DEFAULT_BLUR_VARIANCE_THRESHOLD
 
 
 def check_video_duration(
@@ -112,16 +127,18 @@ def check_black_frame(luma_mean: float | None, luma_std: float | None) -> CheckR
     )
 
 
-def check_blur(laplacian_variance: float | None) -> CheckResult:
+def check_blur(
+    laplacian_variance: float | None,
+    threshold: float = DEFAULT_BLUR_VARIANCE_THRESHOLD,
+) -> CheckResult:
     """Detect blurry images from the variance of the Laplacian.
 
-    Higher variance = sharper. Threshold is configurable by the caller via
-    the returned score curve; below ``BLUR_VARIANCE_THRESHOLD`` the image is
-    flagged. ``None`` passes neutrally.
+    Higher variance = sharper. Below ``threshold`` the image is flagged; the
+    score ramps smoothly towards 1 at 4x the threshold. ``None`` (frame not
+    measurable) passes neutrally.
     """
     if laplacian_variance is None:
         return CheckResult("blur", passed=True, score=0.5, details={"reason": "not_measured"})
-    threshold = 100.0
     if laplacian_variance < threshold:
         # Score ramps from 0 at variance 0 to 1 at 4x the threshold.
         score = min(1.0, laplacian_variance / (threshold * 4))
@@ -196,6 +213,50 @@ def run_technical_checks(
     if media_type is MediaType.VIDEO:
         results.append(check_video_duration(duration_seconds, config))
     results.append(check_black_frame(luma_mean, luma_std))
-    results.append(check_blur(laplacian_variance))
+    results.append(check_blur(laplacian_variance, config.blur_variance_threshold))
     results.append(check_exposure(y_min, y_max))
     return results
+
+
+def frame_luma_stats(gray: bytes) -> tuple[float, float, int, int]:
+    """Compute ``(mean, std, min, max)`` of a raw 8-bit grayscale frame.
+
+    These are the luma statistics consumed by :func:`check_black_frame`
+    (mean + std) and :func:`check_exposure` (min + max). Raises ``ValueError``
+    on an empty frame so callers cannot silently score garbage.
+    """
+    if not gray:
+        raise ValueError("empty grayscale frame")
+    count = len(gray)
+    mean = sum(gray) / count
+    variance = sum((value - mean) ** 2 for value in gray) / count
+    return mean, math.sqrt(variance), min(gray), max(gray)
+
+
+def laplacian_variance(gray: bytes, width: int, height: int) -> float:
+    """Variance of the 3x3 Laplacian response — a sharpness (blur) metric.
+
+    Applies the kernel ``[[0,1,0],[1,-4,1],[0,1,0]]`` to every interior pixel
+    and returns the variance of the response: sharp images produce large
+    values, blurry or smooth images near zero. Border pixels are skipped.
+    Pure Python by design (ADR-0009: no native image libraries); the frame is
+    small enough (see ``PIXEL_FRAME_WIDTH/HEIGHT``) to stay fast on NAS CPUs.
+    """
+    if width < 3 or height < 3:
+        raise ValueError("frame too small for a Laplacian pass")
+    expected = width * height
+    if len(gray) < expected:
+        raise ValueError(f"expected at least {expected} bytes, got {len(gray)}")
+    total = 0.0
+    total_sq = 0.0
+    count = 0
+    for y in range(1, height - 1):
+        row = y * width
+        for x in range(1, width - 1):
+            i = row + x
+            value = 4 * gray[i] - gray[i - 1] - gray[i + 1] - gray[i - width] - gray[i + width]
+            total += value
+            total_sq += value * value
+            count += 1
+    mean = total / count
+    return total_sq / count - mean * mean

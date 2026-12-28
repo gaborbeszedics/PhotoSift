@@ -30,6 +30,36 @@ def dhash_from_gray(gray: bytes, *, width: int = 9, height: int = 8) -> int:
     return bits
 
 
+def gray_block_average(gray: bytes, src_width: int, src_height: int) -> bytes:
+    """Downscale a raw grayscale frame to the 9x8 dHash grid by block averaging.
+
+    Lets one larger FFmpeg frame (see ``checks.PIXEL_FRAME_WIDTH/HEIGHT``)
+    serve both the pixel-level checks and the duplicate hash without a second
+    decode pass. Block boundaries use integer division, so edge blocks may
+    absorb a remainder column/row; the result is exactly 72 bytes.
+    """
+    dst_width, dst_height = 9, 8
+    expected = src_width * src_height
+    if len(gray) < expected:
+        raise ValueError(f"expected at least {expected} bytes, got {len(gray)}")
+    out = bytearray(dst_width * dst_height)
+    for dy in range(dst_height):
+        y0 = dy * src_height // dst_height
+        y1 = (dy + 1) * src_height // dst_height
+        for dx in range(dst_width):
+            x0 = dx * src_width // dst_width
+            x1 = (dx + 1) * src_width // dst_width
+            total = 0
+            count = 0
+            for y in range(y0, y1):
+                row = y * src_width
+                block = gray[row + x0 : row + x1]
+                total += sum(block)
+                count += len(block)
+            out[dy * dst_width + dx] = total // count if count else 0
+    return bytes(out)
+
+
 def to_signed64(value: int) -> int:
     """Reinterpret an unsigned 64-bit hash as a signed integer.
 

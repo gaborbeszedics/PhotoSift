@@ -5,11 +5,34 @@ from __future__ import annotations
 import json
 from datetime import timedelta
 
-from spmanager.checks import CheckConfig
+from spmanager.checks import PIXEL_FRAME_HEIGHT, PIXEL_FRAME_WIDTH, CheckConfig
 from spmanager.models import MediaType
 from spmanager.scanner import IncrementalScanner
 from spmanager.vision.analysis import VisionAnalyzer
 from tests.conftest import make_item
+
+#: Size of the grayscale frame the scanner requests for pixel-level checks.
+PIXEL_FRAME_BYTES = PIXEL_FRAME_WIDTH * PIXEL_FRAME_HEIGHT
+
+
+def ramp_frame(decreasing: bool = False) -> bytes:
+    """Full-size 480x360 horizontal ramp for dHash wiring tests.
+
+    Block-averaged to 9x8 the ramp keeps its direction, so the increasing
+    variant hashes to 0 (no left pixel brighter than its right neighbour) and
+    the decreasing one sets all 64 bits.
+    """
+    if decreasing:
+        return bytes(
+            255 - (x * 255) // (PIXEL_FRAME_WIDTH - 1)
+            for y in range(PIXEL_FRAME_HEIGHT)
+            for x in range(PIXEL_FRAME_WIDTH)
+        )
+    return bytes(
+        (x * 255) // (PIXEL_FRAME_WIDTH - 1)
+        for y in range(PIXEL_FRAME_HEIGHT)
+        for x in range(PIXEL_FRAME_WIDTH)
+    )
 
 
 class FakeProbeRunner:
@@ -178,18 +201,34 @@ class TestProbeIntegration:
 
     def test_dhash_computed_and_stored(self, media_source, store):
         media_source.set_items([make_item("a")])
-        runner = FakeProbeRunner(probe_json=probe_payload(), gray=bytes(range(72)))
+        runner = FakeProbeRunner(probe_json=probe_payload(), gray=ramp_frame())
         scanner = IncrementalScanner(media_source, store, probe_runner=runner)
         scanner.scan()
         hashes = store.get_all_hashes()
         assert "a" in hashes
-        # bytes(range(72)) is an increasing gradient: no left pixel is brighter
+        # The ramp frame is block-averaged to 9x8: no left pixel is brighter
         # than its right neighbour, so the dHash is all zeros.
         assert hashes["a"] == 0
 
+    def test_pixel_checks_measured_from_gray_frame(self, media_source, store):
+        """A decodable gray frame turns black_frame/blur/exposure into real measurements."""
+        media_source.set_items([make_item("a")])
+        runner = FakeProbeRunner(probe_json=probe_payload(), gray=ramp_frame())
+        scanner = IncrementalScanner(media_source, store, probe_runner=runner)
+        scanner.scan()
+        rows = {r["check_name"]: r for r in store.get_check_results("a")}
+        for name in ("black_frame", "blur", "exposure"):
+            details = json.loads(rows[name]["details_json"])
+            assert details.get("reason") != "not_measured"
+        # The ramp spans the full luma range and is not black.
+        black = json.loads(rows["black_frame"]["details_json"])
+        assert black["luma_mean"] > 16.0
+        exposure = json.loads(rows["exposure"]["details_json"])
+        assert (exposure["y_min"], exposure["y_max"]) == (0, 255)
+
     def test_identical_frames_cluster_as_duplicates(self, media_source, store):
         media_source.set_items([make_item("a"), make_item("b")])
-        runner = FakeProbeRunner(probe_json=probe_payload(), gray=bytes(72))
+        runner = FakeProbeRunner(probe_json=probe_payload(), gray=bytes(PIXEL_FRAME_BYTES))
         scanner = IncrementalScanner(media_source, store, probe_runner=runner)
         report = scanner.scan()
         assert report.duplicate_groups == 1
@@ -205,7 +244,11 @@ class TestProbeIntegration:
 
             def run_bytes(self, args):
                 AlternatingRunner.calls += 1
-                gray = bytes(72) if AlternatingRunner.calls % 2 == 1 else bytes(range(72))
+                gray = (
+                    bytes(PIXEL_FRAME_BYTES)
+                    if AlternatingRunner.calls % 2 == 1
+                    else ramp_frame(decreasing=True)
+                )
                 return (0, gray, b"")
 
         scanner = IncrementalScanner(media_source, store, probe_runner=AlternatingRunner())
@@ -236,9 +279,9 @@ class FakeVisionClient:
 
 
 class FrameAwareRunner(FakeProbeRunner):
-    """Returns JPEG bytes for mjpeg extraction and gray bytes for dHash."""
+    """Returns JPEG bytes for mjpeg extraction; empty gray keeps pixel checks neutral."""
 
-    def __init__(self, jpeg: bytes = b"\xff\xd8\xff\xd9", gray: bytes = bytes(72)) -> None:
+    def __init__(self, jpeg: bytes = b"\xff\xd8\xff\xd9", gray: bytes = b"") -> None:
         super().__init__(probe_json=probe_payload(), gray=gray)
         self._jpeg = jpeg
 

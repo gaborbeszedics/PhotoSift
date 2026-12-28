@@ -12,6 +12,8 @@ from spmanager.checks import (
     check_exposure,
     check_resolution,
     check_video_duration,
+    frame_luma_stats,
+    laplacian_variance,
     run_technical_checks,
 )
 from spmanager.models import MediaType
@@ -171,3 +173,70 @@ class TestRunTechnicalChecks:
         )
         for r in results:
             assert 0.0 <= r.score <= 1.0
+
+    def test_blur_threshold_comes_from_config(self):
+        # Variance 150 passes the default threshold (100) but fails a strict one.
+        default = run_technical_checks(MediaType.PHOTO, laplacian_variance=150.0)
+        strict = run_technical_checks(
+            MediaType.PHOTO,
+            laplacian_variance=150.0,
+            config=CheckConfig(blur_variance_threshold=200.0),
+        )
+        default_blur = next(r for r in default if r.check_name == "blur")
+        strict_blur = next(r for r in strict if r.check_name == "blur")
+        assert default_blur.passed is True
+        assert strict_blur.passed is False
+
+
+class TestFrameLumaStats:
+    def test_uniform_frame(self):
+        mean, std, y_min, y_max = frame_luma_stats(bytes([120]) * 16)
+        assert mean == pytest.approx(120.0)
+        assert std == pytest.approx(0.0)
+        assert (y_min, y_max) == (120, 120)
+
+    def test_two_level_frame(self):
+        # Half black, half white: mean 127.5, std ~127.5, full range.
+        mean, std, y_min, y_max = frame_luma_stats(bytes([0] * 8 + [255] * 8))
+        assert mean == pytest.approx(127.5)
+        assert std == pytest.approx(127.5)
+        assert (y_min, y_max) == (0, 255)
+
+    def test_empty_frame_raises(self):
+        with pytest.raises(ValueError):
+            frame_luma_stats(b"")
+
+
+class TestLaplacianVariance:
+    @staticmethod
+    def _checkerboard(width: int, height: int) -> bytes:
+        return bytes(255 if (x + y) % 2 == 0 else 0 for y in range(height) for x in range(width))
+
+    @staticmethod
+    def _smooth_gradient(width: int, height: int) -> bytes:
+        # Vertical ramp with unit steps: the Laplacian response is exactly 0.
+        return bytes(y for y in range(height) for x in range(width))
+
+    def test_sharp_frame_has_high_variance(self):
+        sharp = laplacian_variance(self._checkerboard(32, 32), 32, 32)
+        assert sharp > 1000.0
+
+    def test_blurry_frame_has_low_variance(self):
+        blurry = laplacian_variance(self._smooth_gradient(32, 32), 32, 32)
+        assert blurry < 1.0
+
+    def test_sharp_scores_above_blurry(self):
+        sharp = laplacian_variance(self._checkerboard(32, 32), 32, 32)
+        blurry = laplacian_variance(self._smooth_gradient(32, 32), 32, 32)
+        assert sharp > blurry
+
+    def test_uniform_frame_has_zero_variance(self):
+        assert laplacian_variance(bytes([77]) * 25, 5, 5) == pytest.approx(0.0)
+
+    def test_too_small_frame_raises(self):
+        with pytest.raises(ValueError):
+            laplacian_variance(bytes(9), 2, 2)
+
+    def test_short_data_raises(self):
+        with pytest.raises(ValueError):
+            laplacian_variance(bytes(10), 5, 5)

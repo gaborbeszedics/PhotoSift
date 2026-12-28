@@ -29,6 +29,11 @@ Phased delivery plan. Each phase ends with verifiable artifacts; open questions
 - [x] Measurements wired into the scanner: optional FFmpeg probe per analyzed item (measured
       duration/dimensions/corruption), dHash computation and storage, duplicate clustering with
       persisted groups (`duplicate_groups` table).
+- [x] Pixel-level checks live: one 480x360 grayscale frame per item feeds luma statistics
+      (black frame, exposure) and a pure-Python Laplacian variance (blur); the same frame is
+      block-averaged to 9x8 for the duplicate dHash — a single FFmpeg decode per item. The blur
+      threshold is configurable (`CheckConfig.blur_variance_threshold`) and the measured values
+      are stored in the check details for field tuning.
 - **Exit criteria:** headless scan of a real library produces scored items in SQLite;
   re-scan is incremental; unit tests for each check.
 

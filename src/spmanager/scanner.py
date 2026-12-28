@@ -20,8 +20,15 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import cast
 
-from .checks import CheckConfig, run_technical_checks
-from .duplicates import cluster_duplicates, dhash_from_gray
+from .checks import (
+    PIXEL_FRAME_HEIGHT,
+    PIXEL_FRAME_WIDTH,
+    CheckConfig,
+    frame_luma_stats,
+    laplacian_variance,
+    run_technical_checks,
+)
+from .duplicates import cluster_duplicates, dhash_from_gray, gray_block_average
 from .ffmpeg import CommandRunner, extract_jpeg_frame, probe_media
 from .models import CheckResult, MediaItem, MediaType
 from .scoring import ScoringConfig, score_item
@@ -54,6 +61,22 @@ STAGE_CHECKS = "checks"
 STAGE_FRAME = "frame"
 STAGE_VISION = "vision"
 STAGE_SCORING = "scoring"
+
+
+@dataclass(frozen=True)
+class PixelMeasurements:
+    """Pixel-level check inputs derived from one grayscale frame.
+
+    Produced by a single FFmpeg decode (see ``PIXEL_FRAME_WIDTH/HEIGHT``) and
+    fed into the black_frame, blur and exposure checks; the same frame is
+    block-averaged to 9x8 for the duplicate dHash.
+    """
+
+    luma_mean: float
+    luma_std: float
+    laplacian_variance: float
+    y_min: int
+    y_max: int
 
 
 @dataclass(frozen=True)
@@ -266,6 +289,7 @@ class IncrementalScanner:
         width = item.width
         height = item.height
         probe_ok: bool | None = None
+        pixel: PixelMeasurements | None = None
 
         def emit(stage: str) -> None:
             if on_event is None:
@@ -288,7 +312,7 @@ class IncrementalScanner:
             duration = probe.duration_seconds if probe.duration_seconds is not None else duration
             width = probe.width if probe.width is not None else width
             height = probe.height if probe.height is not None else height
-            self._compute_dhash(item, probe_ok)
+            pixel = self._pixel_measurements(item, probe_ok)
 
         emit(STAGE_CHECKS)
         results = run_technical_checks(
@@ -298,6 +322,11 @@ class IncrementalScanner:
             height=height,
             probe_ok=probe_ok,
             config=self._config,
+            luma_mean=pixel.luma_mean if pixel else None,
+            luma_std=pixel.luma_std if pixel else None,
+            laplacian_variance=pixel.laplacian_variance if pixel else None,
+            y_min=pixel.y_min if pixel else None,
+            y_max=pixel.y_max if pixel else None,
         )
         for result in results:
             self._store.save_check_result(
@@ -368,19 +397,46 @@ class IncrementalScanner:
         else:
             self._store.delete_check_result(item_id, "vision")
 
-    def _compute_dhash(self, item: MediaItem, probe_ok: bool | None) -> None:
-        """Extract a grayscale frame and store its dHash (best effort)."""
+    def _pixel_measurements(
+        self, item: MediaItem, probe_ok: bool | None
+    ) -> PixelMeasurements | None:
+        """Extract one grayscale frame and derive pixel-level check inputs.
+
+        A single FFmpeg decode feeds the black_frame/blur/exposure statistics
+        and the duplicate dHash (block-averaged to 9x8). Returns ``None`` when
+        no measurement is possible; failures are logged, never fatal.
+        """
         if self._probe_runner is None or not probe_ok:
-            return
+            return None
         from .ffmpeg import extract_gray_bytes
 
-        gray = extract_gray_bytes(item.path, self._probe_runner, ffmpeg_bin=self._ffmpeg_bin)
+        gray = extract_gray_bytes(
+            item.path,
+            self._probe_runner,
+            width=PIXEL_FRAME_WIDTH,
+            height=PIXEL_FRAME_HEIGHT,
+            ffmpeg_bin=self._ffmpeg_bin,
+        )
         if gray is None:
-            return
+            return None
         try:
-            self._store.save_dhash(item.item_id, dhash_from_gray(gray))
+            mean, std, y_min, y_max = frame_luma_stats(gray)
+            variance = laplacian_variance(gray, PIXEL_FRAME_WIDTH, PIXEL_FRAME_HEIGHT)
+        except ValueError:
+            logger.warning("pixel measurement failed for %s (unexpected geometry)", item.path)
+            return None
+        try:
+            small = gray_block_average(gray, PIXEL_FRAME_WIDTH, PIXEL_FRAME_HEIGHT)
+            self._store.save_dhash(item.item_id, dhash_from_gray(small))
         except ValueError:
             logger.warning("dHash extraction produced unexpected geometry for %s", item.path)
+        return PixelMeasurements(
+            luma_mean=mean,
+            luma_std=std,
+            laplacian_variance=variance,
+            y_min=y_min,
+            y_max=y_max,
+        )
 
     #: Technical check names this scanner can re-run (see :meth:`reanalyze_item`).
     TECHNICAL_CHECKS = frozenset(
@@ -424,6 +480,7 @@ class IncrementalScanner:
             )
             width = probe.width if probe.width is not None else item.width
             height = probe.height if probe.height is not None else item.height
+            pixel = self._pixel_measurements(item, probe.ok)
             results = run_technical_checks(
                 item.media_type,
                 duration_seconds=duration,
@@ -431,6 +488,11 @@ class IncrementalScanner:
                 height=height,
                 probe_ok=probe.ok,
                 config=self._config,
+                luma_mean=pixel.luma_mean if pixel else None,
+                luma_std=pixel.luma_std if pixel else None,
+                laplacian_variance=pixel.laplacian_variance if pixel else None,
+                y_min=pixel.y_min if pixel else None,
+                y_max=pixel.y_max if pixel else None,
             )
             for result in results:
                 self._store.save_check_result(

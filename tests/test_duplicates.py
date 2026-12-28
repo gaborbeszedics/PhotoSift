@@ -8,6 +8,7 @@ from spmanager.duplicates import (
     cluster_duplicates,
     dhash_from_gray,
     from_signed64,
+    gray_block_average,
     hamming_distance,
     to_signed64,
 )
@@ -36,6 +37,29 @@ class TestSigned64Conversion:
     def test_signed_stays_in_sqlite_range(self):
         signed = to_signed64((1 << 64) - 1)
         assert -(1 << 63) <= signed <= (1 << 63) - 1
+
+
+class TestGrayBlockAverage:
+    def test_uniform_frame_stays_uniform(self):
+        out = gray_block_average(bytes([200]) * (480 * 360), 480, 360)
+        assert len(out) == 72
+        assert set(out) == {200}
+
+    def test_output_is_exactly_72_bytes(self):
+        out = gray_block_average(bytes(range(256)) * 675, 480, 360)
+        assert len(out) == 72
+
+    def test_decreasing_ramp_yields_descending_blocks(self):
+        # One full ramp across the width: every block average is lower than
+        # the previous one, so dHash bits are all set.
+        width, height = 480, 360
+        gray = bytes(255 - (x * 255) // (width - 1) for y in range(height) for x in range(width))
+        out = gray_block_average(gray, width, height)
+        assert dhash_from_gray(out) == (1 << 64) - 1
+
+    def test_short_input_raises(self):
+        with pytest.raises(ValueError):
+            gray_block_average(bytes(10), 480, 360)
 
 
 class TestDhash:
