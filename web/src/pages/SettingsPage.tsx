@@ -7,20 +7,16 @@ import {
   DialogContent,
   DialogContentText,
   DialogTitle,
-  FormControlLabel,
   IconButton,
   InputAdornment,
   Paper,
   MenuItem,
   Slider,
   Stack,
-  Switch,
   TextField,
   Tooltip,
   Typography,
 } from "@mui/material";
-import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
-import VisibilityIcon from "@mui/icons-material/Visibility";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import FolderIcon from "@mui/icons-material/Folder";
 import { useEffect, useState } from "react";
@@ -67,7 +63,7 @@ export default function SettingsPage({ client }: SettingsPageProps) {
     folder_id: "",
     https: true,
     port: "",
-    source_type: "api",
+    source_type: "local",
   });
   const [vision, setVision] = useState<VisionForm>({
     base_url: "",
@@ -106,7 +102,9 @@ export default function SettingsPage({ client }: SettingsPageProps) {
           folder_id: folderId,
           https: d["https"] !== false,
           port: d["port"] != null ? String(d["port"]) : "",
-          source_type: d["source_type"] === "local" ? "local" : "api",
+          // The DSM API source is deprecated in the UI; legacy "api"
+          // installations fall back to the local-folder source.
+          source_type: "local",
         });
         setOriginalFolderId(folderId);
         setVision({
@@ -127,7 +125,6 @@ export default function SettingsPage({ client }: SettingsPageProps) {
       .catch((err) => setError(String(err)));
   }, [client]);
 
-  const [showPassword, setShowPassword] = useState(false);
   const [dsmTest, setDsmTest] = useState<{ ok: boolean; text: string } | null>(null);
 
   const persistDsm = async () => {
@@ -303,94 +300,31 @@ export default function SettingsPage({ client }: SettingsPageProps) {
             helperText={t("dsmSourceTypeHelp")}
             fullWidth
           >
-            <MenuItem value="api">{t("dsmSourceTypeApi")}</MenuItem>
             <MenuItem value="local">{t("dsmSourceTypeLocal")}</MenuItem>
           </TextField>
-          {dsm.source_type === "api" && (
-            <>
-              <TextField
-                label={t("dsmHost")}
-                value={dsm.host}
-                onChange={(e) => setDsm({ ...dsm, host: e.target.value })}
-                placeholder="192.168.1.100"
-                fullWidth
-              />
-              <TextField
-                label={t("dsmAccount")}
-                value={dsm.account}
-                onChange={(e) => setDsm({ ...dsm, account: e.target.value })}
-                autoComplete="off"
-                fullWidth
-              />
-              <TextField
-                label={t("dsmPassword")}
-                value={dsm.password}
-                onChange={(e) => setDsm({ ...dsm, password: e.target.value })}
-                type={showPassword ? "text" : "password"}
-                autoComplete="new-password"
-                fullWidth
-                slotProps={{
-                  input: {
-                    endAdornment: (
-                      <InputAdornment position="end">
-                        <IconButton
-                          aria-label={t("togglePasswordVisibility")}
-                          edge="end"
-                          onClick={() => setShowPassword((visible) => !visible)}
-                        >
-                          {showPassword ? <VisibilityOffIcon /> : <VisibilityIcon />}
-                        </IconButton>
-                      </InputAdornment>
-                    ),
-                  },
-                }}
-              />
-            </>
-          )}
           <TextField
-            label={dsm.source_type === "local" ? t("dsmLocalFolder") : t("dsmFolderId")}
-            helperText={dsm.source_type === "local" ? t("dsmLocalFolderHelp") : t("dsmFolderIdHelp")}
+            label={t("dsmLocalFolder")}
+            helperText={t("dsmLocalFolderHelp")}
             value={dsm.folder_id}
             onChange={(e) => setDsm({ ...dsm, folder_id: e.target.value })}
-            placeholder={dsm.source_type === "local" ? "/volume1/photo" : undefined}
+            placeholder="/volume1/photo"
             fullWidth
-            InputProps={
-              dsm.source_type === "local"
-                ? {
-                    endAdornment: (
-                      <InputAdornment position="end">
-                        <Tooltip title={t("browseFolder")} arrow>
-                          <IconButton
-                            aria-label={t("browseFolder")}
-                            edge="end"
-                            onClick={() => setPickerOpen(true)}
-                          >
-                            <FolderIcon />
-                          </IconButton>
-                        </Tooltip>
-                      </InputAdornment>
-                    ),
-                  }
-                : undefined
-            }
+            InputProps={{
+              endAdornment: (
+                <InputAdornment position="end">
+                  <Tooltip title={t("browseFolder")} arrow>
+                    <IconButton
+                      aria-label={t("browseFolder")}
+                      edge="end"
+                      onClick={() => setPickerOpen(true)}
+                    >
+                      <FolderIcon />
+                    </IconButton>
+                  </Tooltip>
+                </InputAdornment>
+              ),
+            }}
           />
-          {dsm.source_type === "api" && (
-            <>
-              <TextField
-                label={t("dsmPort")}
-                value={dsm.port}
-                onChange={(e) => setDsm({ ...dsm, port: e.target.value })}
-                type="number"
-                placeholder="5001"
-                helperText={t("dsmPortHelp")}
-                fullWidth
-              />
-              <FormControlLabel
-                control={<Switch checked={dsm.https} onChange={(e) => setDsm({ ...dsm, https: e.target.checked })} />}
-                label={t("dsmHttps")}
-              />
-            </>
-          )}
           {dsmTest && (
             <Alert severity={dsmTest.ok ? "success" : "error"}>{dsmTest.text}</Alert>
           )}
