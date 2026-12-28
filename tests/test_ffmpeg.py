@@ -10,6 +10,7 @@ from spmanager.ffmpeg import (
     SubprocessRunner,
     detect_black_intervals,
     extract_gray_bytes,
+    extract_jpeg_frame,
     parse_blackdetect,
     parse_probe_output,
     probe_media,
@@ -141,6 +142,27 @@ class TestExtractGrayBytes:
     def test_os_error_is_none(self):
         runner = FakeRunner(raises=OSError("nope"))
         assert extract_gray_bytes("/p/a.jpg", runner) is None
+
+
+class TestExtractJpegFrame:
+    def test_success_returns_bytes_and_forces_8bit_output(self):
+        runner = FakeRunner(bytes_result=(0, b"\xff\xd8jpegdata", b""))
+        data = extract_jpeg_frame("/p/a.heic", runner)
+        assert data == b"\xff\xd8jpegdata"
+        args = runner.bytes_calls[0]
+        # 10-bit HEIC input breaks the mjpeg encoder; force an 8-bit format.
+        assert "-pix_fmt" in args and "yuv420p" in args
+
+    def test_nonzero_exit_returns_none_and_logs_stderr(self, caplog):
+        runner = FakeRunner(bytes_result=(1, b"", b"Decoder (codec hevc) not found"))
+        with caplog.at_level("WARNING", logger="spmanager.ffmpeg"):
+            assert extract_jpeg_frame("/p/a.heic", runner) is None
+        # The failure reason must reach the service log, not vanish silently.
+        assert "hevc" in caplog.text
+
+    def test_empty_output_returns_none(self):
+        runner = FakeRunner(bytes_result=(0, b"", b""))
+        assert extract_jpeg_frame("/p/a.heic", runner) is None
 
 
 def test_subprocess_runner_constructible():

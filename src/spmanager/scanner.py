@@ -338,6 +338,9 @@ class IncrementalScanner:
             return None
         frame = extract_jpeg_frame(item.path, self._probe_runner, ffmpeg_bin=self._ffmpeg_bin)
         if frame is None:
+            # Make the skip visible: without a decodable frame no request is
+            # ever sent to the vision endpoint (the ffmpeg layer logs why).
+            logger.warning("semantic analysis skipped for %s: no decodable frame", item.path)
             return None
         frames_b64 = [base64.b64encode(frame).decode("ascii")]
         return self._analyzer.analyze(
@@ -397,6 +400,7 @@ class IncrementalScanner:
         meta = self._store.get_item_meta(item_id)
         if meta is None:
             return None
+        logger.info("re-analyzing item %s (%s), target=%s", item_id, meta["path"], target)
         item = MediaItem(
             item_id=item_id,
             path=str(meta["path"]),
@@ -440,6 +444,12 @@ class IncrementalScanner:
         semantic: SemanticAnalysis | None = None
         if run_semantic and self._analyzer is not None and self._probe_runner is not None:
             semantic = self._semantic_analysis(item, use_cache=False)
+            if semantic is None:
+                logger.warning(
+                    "re-analysis of %s produced no semantic verdict (target=%s)",
+                    item.path,
+                    target,
+                )
             self._record_vision_status(item.item_id, semantic)
         elif semantic is None and not run_semantic:
             # Keep any previously cached verdict for scoring purposes.

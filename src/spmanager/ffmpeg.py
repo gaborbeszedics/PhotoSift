@@ -8,10 +8,16 @@ recorded output; the subprocess call itself is a thin, injectable glue layer
 from __future__ import annotations
 
 import json
+import logging
 import re
 import subprocess
 from dataclasses import dataclass
 from typing import Protocol
+
+logger = logging.getLogger(__name__)
+
+#: Tail of FFmpeg stderr kept in log messages (enough to diagnose a failure).
+_STDERR_TAIL = 300
 
 
 class CommandRunner(Protocol):
@@ -77,7 +83,7 @@ def parse_probe_output(returncode: int, stdout: str) -> MediaProbe:
 def probe_media(path: str, runner: CommandRunner, ffprobe_bin: str = "ffprobe") -> MediaProbe:
     """Probe one file; never raises — failures map to ``MediaProbe(ok=False)``."""
     try:
-        rc, stdout, _ = runner.run(
+        rc, stdout, stderr = runner.run(
             [
                 ffprobe_bin,
                 "-v",
@@ -90,7 +96,14 @@ def probe_media(path: str, runner: CommandRunner, ffprobe_bin: str = "ffprobe") 
             ]
         )
     except (OSError, subprocess.TimeoutExpired):
+        logger.warning("ffprobe could not run for %s", path)
         return MediaProbe(ok=False)
+    if rc != 0:
+        # Log the reason: a failed probe marks the item corrupt and is otherwise
+        # invisible in the service log.
+        logger.warning(
+            "ffprobe failed for %s (rc=%d): %s", path, rc, stderr.strip()[-_STDERR_TAIL:]
+        )
     return parse_probe_output(rc, stdout)
 
 
@@ -138,7 +151,7 @@ def extract_jpeg_frame(
     a single representative frame per item (video sampling strategy is Q06).
     """
     try:
-        rc, data, _ = runner.run_bytes(
+        rc, data, stderr = runner.run_bytes(
             [
                 ffmpeg_bin,
                 "-i",
@@ -149,6 +162,11 @@ def extract_jpeg_frame(
                 "1",
                 "-q:v",
                 "4",
+                # Force an 8-bit output format: the mjpeg encoder cannot take
+                # 10-bit input (common for iPhone HEIC), and without this the
+                # extraction fails with a pixel-format error.
+                "-pix_fmt",
+                "yuv420p",
                 "-f",
                 "image2",
                 "-c:v",
@@ -157,8 +175,17 @@ def extract_jpeg_frame(
             ]
         )
     except (OSError, subprocess.TimeoutExpired):
+        logger.warning("frame extraction could not run for %s", path)
         return None
     if rc != 0 or not data:
+        # Log the reason: silent failures here cascade into missing thumbnails,
+        # skipped semantic analysis and "not performed" checks.
+        logger.warning(
+            "ffmpeg frame extraction failed for %s (rc=%d): %s",
+            path,
+            rc,
+            stderr.decode("utf-8", "replace").strip()[-_STDERR_TAIL:],
+        )
         return None
     return data
 
@@ -172,7 +199,7 @@ def extract_gray_bytes(
     enough for a 64-bit difference hash (see :mod:`spmanager.duplicates`).
     """
     try:
-        rc, data, _ = runner.run_bytes(
+        rc, data, stderr = runner.run_bytes(
             [
                 ffmpeg_bin,
                 "-i",
@@ -187,10 +214,18 @@ def extract_gray_bytes(
             ]
         )
     except (OSError, subprocess.TimeoutExpired):
+        logger.warning("gray frame extraction could not run for %s", path)
         return None
     if rc != 0:
+        logger.warning(
+            "ffmpeg gray frame extraction failed for %s (rc=%d): %s",
+            path,
+            rc,
+            stderr.decode("utf-8", "replace").strip()[-_STDERR_TAIL:],
+        )
         return None
     expected = width * height
     if len(data) < expected:
+        logger.warning("gray frame extraction produced too little data for %s", path)
         return None
     return data[:expected]

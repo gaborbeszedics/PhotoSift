@@ -16,7 +16,7 @@ import {
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import DownloadIcon from "@mui/icons-material/Download";
 import RefreshIcon from "@mui/icons-material/Refresh";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ApiClient } from "../api/client";
 import type { StatsResponse } from "../api/types";
@@ -56,6 +56,10 @@ export default function Dashboard({ client, onOpenItem }: DashboardProps) {
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmRescan, setConfirmRescan] = useState(false);
+  // Bumped when a scan transitions to a finished state so the review queue
+  // reloads with the fresh results instead of keeping its stale count.
+  const [queueReloadKey, setQueueReloadKey] = useState(0);
+  const prevScanStateRef = useRef<string | null>(null);
 
   const refresh = useCallback(() => {
     client
@@ -77,6 +81,15 @@ export default function Dashboard({ client, onOpenItem }: DashboardProps) {
     const timer = setInterval(refresh, POLL_INTERVAL_MS);
     return () => clearInterval(timer);
   }, [stats?.scan.state, refresh]);
+
+  // Detect the running -> finished transition and reload the review queue.
+  useEffect(() => {
+    const state = stats?.scan.state ?? null;
+    if (prevScanStateRef.current === "running" && state !== "running") {
+      setQueueReloadKey((k) => k + 1);
+    }
+    prevScanStateRef.current = state;
+  }, [stats]);
 
   const startScan = async () => {
     try {
@@ -258,7 +271,7 @@ export default function Dashboard({ client, onOpenItem }: DashboardProps) {
         )}
       </Paper>
 
-      <ReviewQueue client={client} onOpenItem={onOpenItem} />
+      <ReviewQueue client={client} onOpenItem={onOpenItem} reloadKey={queueReloadKey} />
 
       <Dialog open={confirmRescan} onClose={() => setConfirmRescan(false)}>
         <DialogTitle>{t("rescanAllConfirmTitle")}</DialogTitle>

@@ -46,6 +46,10 @@ export default function MediaViewer({ client, item, open, onClose }: MediaViewer
   const [loadingCompress, setLoadingCompress] = useState(false);
   const [compressing, setCompressing] = useState(false);
   const [compressMsg, setCompressMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // Image source fallback chain: the original /file URL first (browsers render
+  // it natively, or the backend transcodes HEIC/TIFF), then the cached
+  // thumbnail endpoint, then a friendly error state instead of a broken icon.
+  const [imgStage, setImgStage] = useState<"file" | "thumb" | "failed">("file");
 
   const isVideo = item?.media_type === "video";
   const isImage = !isVideo;
@@ -69,6 +73,11 @@ export default function MediaViewer({ client, item, open, onClose }: MediaViewer
       setCompressing(false);
     }
   };
+
+  // Reset the image fallback chain whenever a different item is opened.
+  useEffect(() => {
+    setImgStage("file");
+  }, [item?.item_id, open]);
 
   // Load compression estimate when an image is opened.
   useEffect(() => {
@@ -146,10 +155,15 @@ export default function MediaViewer({ client, item, open, onClose }: MediaViewer
           >
             {t("videoNotSupported")}
           </video>
+        ) : imgStage === "failed" ? (
+          <Alert severity="warning" sx={{ bgcolor: "rgba(255,152,0,0.16)", color: "white" }}>
+            {t("previewUnavailable")}
+          </Alert>
         ) : (
           <img
-            src={fileUrl}
+            src={imgStage === "file" ? fileUrl : client.thumbnailUrl(item.item_id)}
             alt={item.path}
+            onError={() => setImgStage(imgStage === "file" ? "thumb" : "failed")}
             style={{
               maxWidth: "100%",
               maxHeight: "calc(100vh - 120px)",
@@ -166,7 +180,10 @@ export default function MediaViewer({ client, item, open, onClose }: MediaViewer
               mx: 2,
               mb: 2,
               p: 1.5,
-              bgcolor: "rgba(255,255,255,0.9)",
+              // Dark surface matching the viewer theme; a light panel made the
+              // dark-theme text nearly unreadable.
+              bgcolor: "rgba(24,26,31,0.95)",
+              border: "1px solid rgba(255,255,255,0.14)",
               width: "100%",
               maxWidth: 500,
             }}

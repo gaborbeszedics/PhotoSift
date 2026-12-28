@@ -80,7 +80,17 @@ export default function ItemDetail({ client, itemId, onBack }: ItemDetailProps) 
       const updated = await client.reanalyzeItem(itemId, target);
       setDetail(updated);
       setError(null);
-      setNotice(t("reanalyzeDone"));
+      // Honest feedback: a 200 response does not mean the analysis actually
+      // improved. Warn when the requested step could not be completed —
+      // "not_measured" rows are the unimplemented pixel checks and do not
+      // count as failures here.
+      const failed = updated.checks.filter((check) => {
+        const reason = partialReason(check.details_json);
+        return reason !== null && reason !== "not_measured";
+      });
+      const wantsSemantic = target === "vision" || target === "all";
+      const missing = failed.length + (wantsSemantic && !updated.semantic ? 1 : 0);
+      setNotice(missing > 0 ? t("reanalyzePartial", { count: String(missing) }) : t("reanalyzeDone"));
     } catch (err) {
       setError(String(err));
     } finally {

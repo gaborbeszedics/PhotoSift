@@ -32,6 +32,8 @@ import Thumbnail from "./Thumbnail";
 interface ReviewQueueProps {
   client: ApiClient;
   onOpenItem: (itemId: string) => void;
+  /** Incremented by the dashboard when a scan completes; resets and reloads. */
+  reloadKey?: number;
 }
 
 const PAGE_SIZE = 24;
@@ -47,7 +49,7 @@ function scoreColor(score: number): "success" | "warning" | "error" {
  * (review + discard-candidate categories). Cards load lazily while scrolling;
  * clicking one opens the full item detail view.
  */
-export default function ReviewQueue({ client, onOpenItem }: ReviewQueueProps) {
+export default function ReviewQueue({ client, onOpenItem, reloadKey = 0 }: ReviewQueueProps) {
   const { t } = useI18n();
   const [items, setItems] = useState<ItemRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -126,9 +128,14 @@ export default function ReviewQueue({ client, onOpenItem }: ReviewQueueProps) {
     }
   }, [client]);
 
+  // Reload on mount and whenever the dashboard signals fresh scan results —
+  // otherwise the queue keeps showing a stale count after a scan completes.
   useEffect(() => {
+    offsetsRef.current = { review: 0, discard: 0 };
+    doneRef.current = { review: false, discard: false };
+    setItems([]);
     loadMore();
-  }, [loadMore]);
+  }, [reloadKey, loadMore]);
 
   // Lazy loading: fetch the next page when the sentinel scrolls into view.
   useEffect(() => {

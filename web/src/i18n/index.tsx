@@ -164,6 +164,10 @@ export const en = {
   partialScore: "Partial score",
   partialScoreDetail: "{count} check(s) not performed: {names}",
   reanalyzeDone: "Re-analysis finished — the score was recalculated.",
+  reanalyzePartial:
+    "Re-analysis finished, but {count} analysis step(s) could not be completed — see the check rows and the service log.",
+  previewUnavailable:
+    "No preview available for this file — FFmpeg could not decode it.",
   fullReanalyze: "Full re-analysis",
   rescanAll: "Re-scan all",
   rescanAllConfirmTitle: "Re-analyze everything?",
@@ -388,6 +392,10 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   partialScore: "Részleges pontszám",
   partialScoreDetail: "{count} vizsgálat nem futott le: {names}",
   reanalyzeDone: "Az újraellemzés befejeződött — a pontszám újraértékelésre került.",
+  reanalyzePartial:
+    "Az újraellemzés befejeződött, de {count} elemzési lépés nem hajtható végre — nézd meg a vizsgálat sorokat és a szolgáltatás naplóját.",
+  previewUnavailable:
+    "Nincs előnézet ennél a fájlnál — az FFmpeg nem tudta dekódolni.",
   fullReanalyze: "Teljes újravizsgálás",
   rescanAll: "Mindent újravizsgál",
   rescanAllConfirmTitle: "Minden média újravizsgálása?",
