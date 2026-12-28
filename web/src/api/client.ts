@@ -208,9 +208,28 @@ export class ApiClient {
     return this.request("GET", "/api/scan/status");
   }
 
-  // Note: the backend also exposes SSE at /api/scan/events, but EventSource
-  // cannot send Authorization headers. The dashboard polls getScanStatus()
-  // for v1; SSE consumption (with token-in-query support) is a follow-up.
+  /**
+   * Open the SSE scan-event stream used for live UI updates. EventSource
+   * cannot send Authorization headers, so the session token rides in the
+   * query string (the router accepts `?token=` for exactly this reason).
+   * The backend emits *named* events (`status`, `item`, `done`, `error`),
+   * so each type needs its own listener; every frame is forwarded to
+   * `onEvent` as a parsed object. Returns the source so callers can close it.
+   */
+  openScanEvents(onEvent: (event: Record<string, unknown>) => void): EventSource {
+    const query = this.token ? `?token=${encodeURIComponent(this.token)}` : "";
+    const source = new EventSource(`${this.baseUrl}/api/scan/events${query}`);
+    for (const type of ["status", "item", "done", "error"] as const) {
+      source.addEventListener(type, (message) => {
+        try {
+          onEvent(JSON.parse((message as MessageEvent).data) as Record<string, unknown>);
+        } catch {
+          // Ignore malformed frames.
+        }
+      });
+    }
+    return source;
+  }
 
   // -- settings -------------------------------------------------------------------
 

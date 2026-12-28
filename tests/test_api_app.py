@@ -724,6 +724,20 @@ class TestScanEndpoints:
         first = next(response.stream)  # snapshot even when idle
         assert first.startswith(b"event: status")
 
+    def test_sse_endpoint_accepts_query_token(self, env):
+        # EventSource cannot send Authorization headers, so the browser UI
+        # passes the session token via ?token= (the router accepts it for all
+        # authenticated endpoints).
+        token = setup_admin(env.app)
+        response = get(env.app, "/api/scan/events", query=f"token={token}")
+        assert response.stream is not None
+        assert response.headers["Content-Type"] == "text/event-stream"
+        assert next(response.stream).startswith(b"event: status")
+
+    def test_sse_endpoint_rejects_missing_token(self, env):
+        response = get(env.app, "/api/scan/events")
+        assert response.status == 401
+
     def test_reset_requires_auth(self, env):
         seed_item(env.scan_store, "a")
         response = post(env.app, "/api/scan/reset")

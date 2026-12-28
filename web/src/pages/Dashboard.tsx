@@ -20,6 +20,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ApiClient } from "../api/client";
 import type { StatsResponse } from "../api/types";
+import { useScanEvents } from "../api/useScanEvents";
 import ReviewQueue from "../components/ReviewQueue";
 import { useI18n } from "../i18n";
 
@@ -92,6 +93,25 @@ export default function Dashboard({ client, onOpenItem, onNavigateSettings }: Da
       })
       .catch(() => setDsmMissing(false));
   }, [client]);
+
+  // Live review-queue updates: each analyzed item bumps the queue's reload
+  // key on a short trailing debounce, so cards appear while the scan runs
+  // instead of only when it finishes.
+  const queueTimer = useRef<number | null>(null);
+  useScanEvents(client, (event) => {
+    if (event["type"] !== "item") return;
+    if (queueTimer.current !== null) window.clearTimeout(queueTimer.current);
+    queueTimer.current = window.setTimeout(() => {
+      queueTimer.current = null;
+      setQueueReloadKey((k) => k + 1);
+    }, 1000);
+  });
+  useEffect(
+    () => () => {
+      if (queueTimer.current !== null) window.clearTimeout(queueTimer.current);
+    },
+    []
+  );
 
   // Poll while a scan is running so progress stays live.
   useEffect(() => {

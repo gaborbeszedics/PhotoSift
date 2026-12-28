@@ -25,10 +25,11 @@ import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import VisibilityIcon from "@mui/icons-material/Visibility";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ApiClient } from "../api/client";
 import { invalidateThumbnail } from "../api/thumbnailCache";
+import { useScanEvents } from "../api/useScanEvents";
 import type { ItemRow, ReviewStatus } from "../api/types";
 import {
   categoryColor,
@@ -107,6 +108,26 @@ export default function Browser({ client, onOpenItem }: BrowserProps) {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Live updates: while a scan runs (or right after it finishes) the SSE
+  // stream reports each analyzed item; refetch the table on a short trailing
+  // debounce so rows gain scores/checks without a manual reload.
+  const refreshTimer = useRef<number | null>(null);
+  useScanEvents(client, (event) => {
+    const type = event["type"];
+    if (type !== "item" && type !== "done") return;
+    if (refreshTimer.current !== null) window.clearTimeout(refreshTimer.current);
+    refreshTimer.current = window.setTimeout(() => {
+      refreshTimer.current = null;
+      load();
+    }, 800);
+  });
+  useEffect(
+    () => () => {
+      if (refreshTimer.current !== null) window.clearTimeout(refreshTimer.current);
+    },
+    []
+  );
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const currentPage = Math.floor(offset / PAGE_SIZE) + 1;
