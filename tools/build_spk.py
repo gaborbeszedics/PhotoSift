@@ -273,6 +273,18 @@ start_service() {
     export SPMANAGER_LOG_FILE="${LOG_FILE}"
     nohup "${PYTHON_BIN}" -m spmanager >>"${LOG_FILE}" 2>&1 &
     echo $! >"${PID_FILE}"
+    # Health check: give the service a moment to boot, then verify it is
+    # still alive. A python that crashes on startup (wrong runtime version,
+    # corrupt database, port already taken) would otherwise look "started" in
+    # Package Center while nothing listens on the port — the user only sees
+    # an empty browser page with no clue why.
+    sleep 2
+    if ! kill -0 "$(cat "${PID_FILE}")" 2>/dev/null; then
+        echo "ERROR: service exited during startup. Last log lines:" >&2
+        tail -n 15 "${LOG_FILE}" >&2 2>/dev/null
+        rm -f "${PID_FILE}"
+        exit 1
+    fi
     echo "started (pid $(cat "${PID_FILE}"))"
 }
 

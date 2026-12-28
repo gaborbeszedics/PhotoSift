@@ -277,6 +277,10 @@ def test_start_stop_status_script_contract() -> None:
     # FFmpeg is located by probing the community packages newest-first, so the
     # service works with ffmpeg8 or any older fallback.
     assert "ffmpeg8 ffmpeg7 ffmpeg6 ffmpeg5 ffmpeg4" in script
+    # Post-start health check: a python that dies during boot must surface as
+    # a failed start (with log tail) instead of a fake "started" while nothing
+    # listens on the port.
+    assert "exited during startup" in script
     # purge = complete uninstall: removes the whole var directory.
     assert 'rm -rf "${PKG_VAR}"' in script
 
