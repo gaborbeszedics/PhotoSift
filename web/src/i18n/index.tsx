@@ -26,6 +26,9 @@ export const en = {
 
   // Dashboard
   totalItems: "Total items",
+  dsmNotConfigured:
+    "No media source is connected yet — link your Synology Photos library (or a local folder) in Settings, then start a scan.",
+  openSettings: "Open settings",
   byCategory: "By category",
   keep: "Keep",
   review: "Review",
@@ -233,6 +236,8 @@ export const en = {
   dsmFolderIdHelp:
     "Shared folder name, e.g. \"photo\" (the default Synology Photos library) or any other share.",
   dsmPort: "DSM port (optional)",
+  dsmPortHelp:
+    "Leave empty to use the standard port (HTTP 80 / HTTPS 443). The DSM web API also listens on 5000 (HTTP) / 5001 (HTTPS).",
   dsmHttps: "Use HTTPS",
   dsmTest: "Test connection",
   dsmTestOk: "Connection OK — {count} items found.",
@@ -295,6 +300,9 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
 
   // Dashboard
   totalItems: "Összes elem",
+  dsmNotConfigured:
+    "Még nincs csatlakoztatott médiaforrás — kösd össze a Synology Photos könyvtáradat (vagy egy helyi mappát) a Beállításokban, majd indíts szkennelést.",
+  openSettings: "Beállítások megnyitása",
   byCategory: "Kategóriák szerint",
   keep: "Megtartandó",
   review: "Átnézendő",
@@ -504,6 +512,8 @@ export const hu: Readonly<Record<keyof typeof en, string>> = {
   dsmFolderIdHelp:
     "Megosztott mappa neve, pl. \"photo\" (az alapértelmezett Synology Photos könyvtár) vagy bármilyen másik megosztás.",
   dsmPort: "DSM port (opcionális)",
+  dsmPortHelp:
+    "Hagyd üresen az alapértelmezett porthoz (HTTP 80 / HTTPS 443). A DSM webapi a 5000 (HTTP) / 5001 (HTTPS) porton is figyel.",
   dsmHttps: "HTTPS használata",
   dsmTest: "Kapcsolat tesztelése",
   dsmTestOk: "A kapcsolat működik — {count} elem található.",

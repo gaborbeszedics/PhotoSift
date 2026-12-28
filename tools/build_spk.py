@@ -273,18 +273,34 @@ start_service() {
     export SPMANAGER_LOG_FILE="${LOG_FILE}"
     nohup "${PYTHON_BIN}" -m spmanager >>"${LOG_FILE}" 2>&1 &
     echo $! >"${PID_FILE}"
-    # Health check: give the service a moment to boot, then verify it is
-    # still alive. A python that crashes on startup (wrong runtime version,
-    # corrupt database, port already taken) would otherwise look "started" in
-    # Package Center while nothing listens on the port — the user only sees
-    # an empty browser page with no clue why.
-    sleep 2
-    if ! kill -0 "$(cat "${PID_FILE}")" 2>/dev/null; then
-        echo "ERROR: service exited during startup. Last log lines:" >&2
-        tail -n 15 "${LOG_FILE}" >&2 2>/dev/null
-        rm -f "${PID_FILE}"
-        exit 1
-    fi
+    # Health check: poll for up to ~15s so a crash slightly after boot is
+    # still caught, breaking out early once /api/health answers. A python
+    # that crashes on startup (wrong runtime version, corrupt database, port
+    # already taken) would otherwise look "started" in Package Center while
+    # nothing listens on the port — the user only sees an empty browser page
+    # with no clue why. The HTTP probe is best-effort: when neither curl nor
+    # wget exists we fall back to a plain liveness wait and never fail the
+    # start just because the probe tool is missing.
+    i=0
+    while [ "${i}" -lt 15 ]; do
+        if ! kill -0 "$(cat "${PID_FILE}")" 2>/dev/null; then
+            echo "ERROR: service exited during startup. Last log lines:" >&2
+            tail -n 15 "${LOG_FILE}" >&2 2>/dev/null
+            rm -f "${PID_FILE}"
+            exit 1
+        fi
+        if command -v curl >/dev/null 2>&1; then
+            curl -fsS -o /dev/null \\
+                "http://127.0.0.1:${SPMANAGER_PORT}/api/health" 2>/dev/null && break
+        elif command -v wget >/dev/null 2>&1; then
+            wget -q -O /dev/null \\
+                "http://127.0.0.1:${SPMANAGER_PORT}/api/health" 2>/dev/null && break
+        else
+            [ "${i}" -ge 2 ] && break
+        fi
+        sleep 1
+        i=$((i + 1))
+    done
     echo "started (pid $(cat "${PID_FILE}"))"
 }
 

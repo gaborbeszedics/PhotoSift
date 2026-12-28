@@ -34,6 +34,15 @@ test("first-run setup lands on the dashboard with seeded stats", async ({ page }
   await expect(keepCard).toContainText("2");
 });
 
+test("dashboard shows a setup banner when no media source is configured", async ({ page }) => {
+  await signIn(page);
+  // The demo backend has no DSM settings, so the first-run guidance banner
+  // must appear and its button must jump to the Settings tab.
+  await expect(page.getByText(/No media source is connected yet/)).toBeVisible();
+  await page.getByRole("button", { name: "Open settings" }).click();
+  await expect(page.getByText("Synology Photos connection")).toBeVisible();
+});
+
 test("language menu switches between English and Hungarian", async ({ page }) => {
   await signIn(page);
   const menuButton = page.getByLabel("language menu");

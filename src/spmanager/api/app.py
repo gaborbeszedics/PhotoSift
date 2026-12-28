@@ -32,7 +32,7 @@ from .auth import AuthStore
 from .export import build_csv_export
 from .http import ApiError, Request, Response
 from .router import Router
-from .settings import SettingsStore
+from .settings import SettingsStore, parse_bool
 
 logger = logging.getLogger(__name__)
 
@@ -886,13 +886,20 @@ class App:
         if not isinstance(account, str) or not account.strip():
             raise ApiError(400, "account is required")
         password = field("password")
-        https = bool(field("https"))
+        # Robust boolean parsing: a string "false" (e.g. from a hand-edited
+        # settings file or a non-UI client) must not become True via bool().
+        https = parse_bool(field("https"))
         port_raw = field("port")
+        if isinstance(port_raw, str) and not port_raw.strip():
+            port_raw = None  # empty field means "use the scheme's default port"
         port: int | None = None
-        if isinstance(port_raw, int) and port_raw > 0:
-            port = port_raw
-        elif isinstance(port_raw, str) and port_raw.strip().isdigit():
-            port = int(port_raw.strip())
+        if port_raw is not None:
+            text = str(port_raw).strip()
+            if isinstance(port_raw, bool) or not text.isdigit():
+                raise ApiError(400, "port must be an integer between 1 and 65535")
+            port = int(text)
+            if not 1 <= port <= 65535:
+                raise ApiError(400, "port must be an integer between 1 and 65535")
 
         client = DsmClient(
             DsmCredentials(

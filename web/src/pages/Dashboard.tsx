@@ -26,6 +26,7 @@ import { useI18n } from "../i18n";
 interface DashboardProps {
   client: ApiClient;
   onOpenItem: (itemId: string) => void;
+  onNavigateSettings: () => void;
 }
 
 const POLL_INTERVAL_MS = 2000;
@@ -51,11 +52,14 @@ function formatDuration(seconds: number): string {
   return `${hours}h ${minutes % 60}m`;
 }
 
-export default function Dashboard({ client, onOpenItem }: DashboardProps) {
+export default function Dashboard({ client, onOpenItem, onNavigateSettings }: DashboardProps) {
   const { t, locale } = useI18n();
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmRescan, setConfirmRescan] = useState(false);
+  // First-run guidance: when no media source is connected yet the dashboard
+  // would otherwise look empty with no clue what to do next (J1).
+  const [dsmMissing, setDsmMissing] = useState(false);
   // Bumped when a scan transitions to a finished state so the review queue
   // reloads with the fresh results instead of keeping its stale count.
   const [queueReloadKey, setQueueReloadKey] = useState(0);
@@ -74,6 +78,20 @@ export default function Dashboard({ client, onOpenItem }: DashboardProps) {
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  // Detect "no media source configured" once so the guidance banner can point
+  // the user at Settings instead of leaving them with an empty dashboard.
+  useEffect(() => {
+    client
+      .getSettings()
+      .then((data) => {
+        const d = data.settings["dsm"] ?? {};
+        const sourceType = typeof d["source_type"] === "string" ? d["source_type"] : "api";
+        const host = typeof d["host"] === "string" ? d["host"].trim() : "";
+        setDsmMissing(sourceType !== "local" && host === "");
+      })
+      .catch(() => setDsmMissing(false));
+  }, [client]);
 
   // Poll while a scan is running so progress stays live.
   useEffect(() => {
@@ -143,6 +161,18 @@ export default function Dashboard({ client, onOpenItem }: DashboardProps) {
   return (
     <Box sx={{ display: "grid", gap: 3 }}>
       {error && <Alert severity="error">{error}</Alert>}
+      {dsmMissing && (
+        <Alert
+          severity="info"
+          action={
+            <Button color="inherit" size="small" onClick={onNavigateSettings}>
+              {t("openSettings")}
+            </Button>
+          }
+        >
+          {t("dsmNotConfigured")}
+        </Alert>
+      )}
 
       <Grid container spacing={2}>
         <Grid item xs={6} sm={3}>

@@ -33,7 +33,7 @@ from typing import Any
 from .api.app import App
 from .api.auth import AuthStore
 from .api.server import AppServer
-from .api.settings import SettingsStore
+from .api.settings import SettingsStore, parse_bool
 from .checks import CheckConfig
 from .dsm.client import DsmClient, DsmCredentials
 from .dsm.photos import SynologyPhotosSource
@@ -172,9 +172,16 @@ def _resolve_dsm_settings(
             and folder_id.strip()
         ):
             password = stored.get("password")
-            use_https = bool(stored.get("https", True))
+            # parse_bool keeps a string "false" from becoming True (bool() would).
+            use_https = parse_bool(stored.get("https", True))
             port_raw = stored.get("port")
-            port = int(port_raw) if isinstance(port_raw, int) and port_raw > 0 else None
+            port: int | None = None
+            if isinstance(port_raw, str) and port_raw.strip().isdigit():
+                candidate = int(port_raw.strip())
+                if 1 <= candidate <= 65535:
+                    port = candidate
+            elif isinstance(port_raw, int) and not isinstance(port_raw, bool) and port_raw > 0:
+                port = port_raw if port_raw <= 65535 else None
             return (
                 host.strip(),
                 account.strip(),

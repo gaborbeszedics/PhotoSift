@@ -1008,6 +1008,79 @@ class TestSettingsEndpoints:
         assert seen["port"] == 505
         assert ":505" in str(seen["base_url"])
 
+    def test_dsm_test_string_false_https_is_not_true(self, env, monkeypatch):
+        # bool("false") would be True; parse_bool must keep it False (H1).
+        token = setup_admin(env.app)
+        seen: dict[str, object] = {}
+
+        class RecordingSource:
+            def __init__(self, client, folder_id):
+                seen["use_https"] = client.credentials.use_https
+
+            def list_items(self):
+                return []
+
+        monkeypatch.setattr("spmanager.api.app.SynologyPhotosSource", RecordingSource)
+        response = post(
+            env.app,
+            "/api/settings/dsm/test",
+            {
+                "host": "nas.local",
+                "account": "svc",
+                "password": "pw",
+                "folder_id": "photo",
+                "https": "false",
+            },
+            token=token,
+        )
+        assert response.status == 200
+        assert seen["use_https"] is False
+
+    def test_dsm_test_accepts_string_port(self, env, monkeypatch):
+        token = setup_admin(env.app)
+        seen: dict[str, object] = {}
+
+        class RecordingSource:
+            def __init__(self, client, folder_id):
+                seen["port"] = client.credentials.port
+
+            def list_items(self):
+                return []
+
+        monkeypatch.setattr("spmanager.api.app.SynologyPhotosSource", RecordingSource)
+        response = post(
+            env.app,
+            "/api/settings/dsm/test",
+            {
+                "host": "nas.local",
+                "account": "svc",
+                "password": "pw",
+                "folder_id": "photo",
+                "port": "505",
+            },
+            token=token,
+        )
+        assert response.status == 200
+        assert seen["port"] == 505
+
+    def test_dsm_test_rejects_invalid_port(self, env):
+        # Port must be an integer in 1-65535 (H3); anything else is a 400.
+        token = setup_admin(env.app)
+        for bad_port in (999999, "abc", -1, 0, True, 1.5):
+            response = post(
+                env.app,
+                "/api/settings/dsm/test",
+                {
+                    "host": "nas.local",
+                    "account": "svc",
+                    "password": "pw",
+                    "folder_id": "photo",
+                    "port": bad_port,
+                },
+                token=token,
+            )
+            assert response.status == 400, f"port {bad_port!r} should be rejected"
+
     def test_unknown_section_400(self, env):
         token = setup_admin(env.app)
         response = put(env.app, "/api/settings", {"bogus": {}}, token=token)

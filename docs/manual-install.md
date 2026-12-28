@@ -35,6 +35,12 @@ Install them first:
 >    /var/packages/ffmpeg8/target/bin/ffprobe
 > ```
 
+> **Note on Python 3.14:** this is a very recent runtime. The payload only uses
+> the standard library (it runs on any Python 3.11+), but the package declares
+> `python314` as its dependency. If that package is not yet available or stable
+> on your NAS model, see the troubleshooting section below — the start script
+> additionally probes `/opt/bin`, `/usr/local/bin` and `PATH` for a `python3`.
+
 ## 2. Build the SPK
 
 On a development machine with the repo checked out:
@@ -231,5 +237,17 @@ wget -qO- http://127.0.0.1:8715/api/health
   transfer; re-copy it in binary mode.
 - **Service starts but port 8715 is closed** — check the log file above; most
   often `python314` or an FFmpeg package (`ffmpeg8`/`ffmpeg7`) is missing.
+- **The DDNS domain does not open from inside the home network, but the NAS's
+  internal IP works** — this is expected networking behavior, not a PhotoSift
+  bug. Synology DDNS (e.g. `yournas.ddns.net`) resolves to the router's
+  *public* IP; connecting to that public IP from inside the LAN requires the
+  router to loop the traffic back to the NAS ("NAT hairpinning" / "NAT
+  loopback"), which most home routers do not support. Quick fix: use the NAS's
+  internal address (e.g. `http://192.168.1.20:8715`) from within the LAN. If
+  you really need the domain to work internally, either enable NAT loopback on
+  the router (when supported) or add a hosts-file entry on the client machine
+  mapping the domain to the NAS's internal IP (needs admin rights). Port
+  forwarding for port 8715 is still required for access from outside the
+  network — that is independent of this issue.
 - **Wizard never appears** — the local test build ships a minimal wizard; if
   DSM skips it, that is fine, the package still installs.

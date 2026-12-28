@@ -279,8 +279,11 @@ def test_start_stop_status_script_contract() -> None:
     assert "ffmpeg8 ffmpeg7 ffmpeg6 ffmpeg5 ffmpeg4" in script
     # Post-start health check: a python that dies during boot must surface as
     # a failed start (with log tail) instead of a fake "started" while nothing
-    # listens on the port.
+    # listens on the port. The check polls for up to ~15s and probes
+    # /api/health via curl/wget when available (best-effort, never fatal).
     assert "exited during startup" in script
+    assert "/api/health" in script
+    assert "command -v curl" in script
     # purge = complete uninstall: removes the whole var directory.
     assert 'rm -rf "${PKG_VAR}"' in script
 

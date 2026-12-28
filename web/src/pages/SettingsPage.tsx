@@ -382,6 +382,7 @@ export default function SettingsPage({ client }: SettingsPageProps) {
                 onChange={(e) => setDsm({ ...dsm, port: e.target.value })}
                 type="number"
                 placeholder="5001"
+                helperText={t("dsmPortHelp")}
                 fullWidth
               />
               <FormControlLabel

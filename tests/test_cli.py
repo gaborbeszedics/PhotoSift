@@ -400,6 +400,75 @@ def test_resolve_dsm_settings_includes_port(tmp_path: Path) -> None:
         settings_store.close()
 
 
+def test_resolve_dsm_settings_parses_string_https_and_port(tmp_path: Path) -> None:
+    """Stored string values must not flip via bool(); string ports are accepted."""
+    from spmanager.__main__ import _resolve_dsm_settings
+
+    settings_store = SettingsStore(tmp_path / "settings.db")
+    config = RuntimeConfig(data_dir=tmp_path, host="127.0.0.1", port=0)
+    try:
+        # "false" as a string must resolve to use_https=False (H1 regression).
+        settings_store.set(
+            "dsm",
+            {
+                "host": "nas.local",
+                "account": "svc",
+                "folder_id": "photo",
+                "https": "false",
+                "port": "5001",
+            },
+        )
+        assert _resolve_dsm_settings(config, settings_store) == (
+            "nas.local",
+            "svc",
+            "",
+            "photo",
+            False,
+            5001,
+        )
+        # Out-of-range string ports are ignored (fall back to scheme default).
+        settings_store.set(
+            "dsm",
+            {
+                "host": "nas.local",
+                "account": "svc",
+                "folder_id": "photo",
+                "port": "999999",
+            },
+        )
+        resolved = _resolve_dsm_settings(config, settings_store)
+        assert resolved is not None
+        assert resolved[5] is None
+    finally:
+        settings_store.close()
+
+
+def test_scan_sources_share_protocol_signature() -> None:
+    """Every scanner the factory may return must accept ScanService's kwargs.
+
+    ``ScanService._run`` calls ``scan(progress=..., on_event=...)`` and adds
+    ``force_full=True`` for full re-scans; a source missing any of these
+    parameters crashes every scan before first-run setup (regression guard
+    for the rev-15 EmptySource bug).
+    """
+    import inspect
+    from importlib.util import module_from_spec, spec_from_file_location
+
+    from spmanager.__main__ import EmptySource
+    from spmanager.scanner import IncrementalScanner
+
+    serve_demo_path = Path(__file__).resolve().parent / "e2e" / "serve_demo.py"
+    spec = spec_from_file_location("serve_demo", serve_demo_path)
+    assert spec is not None and spec.loader is not None
+    serve_demo = module_from_spec(spec)
+    spec.loader.exec_module(serve_demo)
+
+    for cls in (EmptySource, serve_demo.EmptySource, IncrementalScanner):
+        params = inspect.signature(cls.scan).parameters
+        for name in ("progress", "on_event", "force_full"):
+            assert name in params, f"{cls.__name__}.scan is missing {name!r}"
+
+
 def test_build_app_creates_stores_and_serves_health(tmp_path: Path) -> None:
     from spmanager.api.server import AppServer
 

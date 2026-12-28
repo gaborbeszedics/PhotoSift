@@ -22,6 +22,32 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 """
 
+_TRUE_STRINGS = frozenset({"1", "true", "yes", "on"})
+_FALSE_STRINGS = frozenset({"0", "false", "no", "off", ""})
+
+
+def parse_bool(value: Any, default: bool = True) -> bool:
+    """Interpret a stored/API boolean robustly.
+
+    JSON booleans pass through unchanged; strings are matched
+    case-insensitively against common truthy words so that ``"false"`` never
+    becomes ``True`` (plain ``bool("false")`` would). Numbers map to their
+    non-zero-ness; anything unrecognised falls back to *default*.
+    """
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return default
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in _TRUE_STRINGS:
+            return True
+        if text in _FALSE_STRINGS:
+            return False
+    return default
+
 
 class SettingsStore:
     """Typed-ish JSON settings with sane defaults for known sections."""

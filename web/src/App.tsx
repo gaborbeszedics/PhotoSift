@@ -64,6 +64,7 @@ export default function App() {
           onOpenItem={(itemId) =>
             setView({ name: "item", itemId, origin: "dashboard" })
           }
+          onNavigateSettings={() => setView({ name: "settings" })}
         />
       )}
       {view.name === "browser" && (
