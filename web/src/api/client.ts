@@ -35,6 +35,8 @@ export interface ItemQuery {
   compressible?: boolean;
   limit?: number;
   offset?: number;
+  sort?: "path" | "type" | "size" | "score" | "category" | "review" | "modified";
+  order?: "asc" | "desc";
 }
 
 export class ApiClient {
@@ -179,6 +181,19 @@ export class ApiClient {
   browseDir(path: string): Promise<BrowseResult> {
     const params = new URLSearchParams({ path });
     return this.request("GET", `/api/fs/browse?${params.toString()}`);
+  }
+
+  updateSemantic(
+    itemId: string,
+    payload: {
+      quality_score: number;
+      relevance_score: number;
+      description: string;
+      tags: string[];
+      issues: string[];
+    }
+  ): Promise<ItemDetail> {
+    return this.request("PUT", `/api/items/${encodeURIComponent(itemId)}/semantic`, payload);
   }
 
   setReview(itemId: string, status: ReviewStatus): Promise<{ ok: boolean }> {

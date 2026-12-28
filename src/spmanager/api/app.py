@@ -23,7 +23,7 @@ from ..ffmpeg import CommandRunner, extract_jpeg_frame
 from ..filesystem import FilesystemError, browse_dir, ensure_writable
 from ..local_source import LocalFolderSource
 from ..models import MediaItem
-from ..scanner import ScanEvent, ScanReport
+from ..scanner import STAGE_ENUMERATE, ScanEvent, ScanReport
 from ..storage import REVIEW_STATUSES, ScanStore
 from ..version import BUILD, BUILD_TIME, VERSION
 from ..vision.client import VisionClient, VisionConfig
@@ -155,6 +155,20 @@ class ScanService:
         result: dict[str, Any] | None = method(item_id, target)
         return result
 
+    def update_semantic(self, item_id: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+        """Persist a human-corrected semantic verdict via the scanner factory.
+
+        Builds a fresh scanner so the current settings apply. Returns the
+        updated item detail, or None when the item is unknown or the source
+        does not support semantic updates.
+        """
+        scanner = self._factory()
+        method = getattr(scanner, "update_semantic", None)
+        if not callable(method):
+            return None
+        result: dict[str, Any] | None = method(item_id, payload)
+        return result
+
     def _on_scan_event(self, event: ScanEvent) -> None:
         """Track scanner progress events and forward them to SSE subscribers."""
         with self._lock:
@@ -166,6 +180,20 @@ class ScanService:
                     "stage": None,
                     "current_path": None,
                     "eta_seconds": None,
+                    # Folder enumeration is done; the bar now tracks analysis.
+                    "phase": "analyze",
+                }
+            elif event.type == "stage" and event.stage == STAGE_ENUMERATE:
+                # Emitted before list_items() returns: show an indeterminate
+                # "reading folder" state until scan_start announces the total.
+                self.progress = {
+                    "processed": 0,
+                    "total": 0,
+                    "remaining": 0,
+                    "stage": STAGE_ENUMERATE,
+                    "current_path": None,
+                    "eta_seconds": None,
+                    "phase": "enumerate",
                 }
             elif event.type == "stage" and self.progress is not None:
                 self.progress["stage"] = event.stage
@@ -302,6 +330,7 @@ class App:
         add("GET", "/api/items/{item_id}", self._get_item)
         add("GET", "/api/duplicates", self._list_duplicates)
         add("POST", "/api/items/{item_id}/reanalyze", self._reanalyze_item)
+        add("PUT", "/api/items/{item_id}/semantic", self._update_semantic)
         add("PUT", "/api/items/{item_id}/review", self._set_review)
         add("GET", "/api/stats", self._stats)
         add("POST", "/api/scan", self._scan_start)
@@ -438,6 +467,8 @@ class App:
         search = query.get("q")
         min_score = self._query_float(query, "min_score")
         max_score = self._query_float(query, "max_score")
+        sort_by = query.get("sort", "score").strip().lower()
+        sort_order = query.get("order", "asc").strip().lower()
         # compressible=1 restricts the list to images the WebP converter can
         # handle, so the compression workspace paginates server-side instead
         # of downloading (and rendering) the whole library.
@@ -452,6 +483,8 @@ class App:
             path_exts=path_exts,
             limit=limit,
             offset=offset,
+            sort_by=sort_by,
+            sort_order=sort_order,
         )
         total = self._scan_store.count_items(
             category=category,
@@ -766,6 +799,42 @@ class App:
                 "dirs": [{"name": d.name, "path": d.path} for d in result.dirs],
             }
         )
+
+    def _update_semantic(self, request: Request, params: dict[str, str]) -> Response:
+        item_id = params["item_id"]
+        if self._scan_store.get_fingerprint(item_id) is None:
+            raise ApiError(404, "item not found")
+        body = request.json()
+        if not isinstance(body, dict):
+            raise ApiError(400, "payload must be a JSON object")
+        description = body.get("description")
+        tags = body.get("tags")
+        quality_score = body.get("quality_score")
+        relevance_score = body.get("relevance_score")
+        issues = body.get("issues")
+        if not isinstance(description, str):
+            raise ApiError(400, "description must be a string")
+        if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+            raise ApiError(400, "tags must be an array of strings")
+        if not isinstance(quality_score, (int, float)) or not 0 <= float(quality_score) <= 1:
+            raise ApiError(400, "quality_score must be between 0 and 1")
+        if not isinstance(relevance_score, (int, float)) or not 0 <= float(relevance_score) <= 1:
+            raise ApiError(400, "relevance_score must be between 0 and 1")
+        if issues is not None and (
+            not isinstance(issues, list) or not all(isinstance(issue, str) for issue in issues)
+        ):
+            raise ApiError(400, "issues must be an array of strings")
+        payload = {
+            "quality_score": float(quality_score),
+            "relevance_score": float(relevance_score),
+            "description": description[:500],
+            "tags": [tag.strip().lower() for tag in tags if tag.strip()][:8],
+            "issues": [issue.strip().lower() for issue in (issues or []) if issue.strip()][:8],
+        }
+        detail = self.scan_service.update_semantic(item_id, payload)
+        if detail is None:
+            raise ApiError(503, "semantic update unavailable")
+        return Response.json(detail)
 
     def _set_review(self, request: Request, params: dict[str, str]) -> Response:
         item_id = params["item_id"]

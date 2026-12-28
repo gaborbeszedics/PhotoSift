@@ -13,7 +13,7 @@ import {
 } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
 import SaveAltIcon from "@mui/icons-material/SaveAlt";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import type { ApiClient } from "../api/client";
 import type { ItemRow } from "../api/types";
@@ -25,6 +25,7 @@ interface MediaViewerProps {
   item: ItemRow | null;
   open: boolean;
   onClose: () => void;
+  detailContent?: ReactNode;
 }
 
 interface CompressInfo {
@@ -40,7 +41,7 @@ interface CompressInfo {
  * Full-screen media viewer dialog: displays images or plays videos,
  * with an optional WebP compression estimate panel for images.
  */
-export default function MediaViewer({ client, item, open, onClose }: MediaViewerProps) {
+export default function MediaViewer({ client, item, open, onClose, detailContent }: MediaViewerProps) {
   const { t } = useI18n();
   const [compressInfo, setCompressInfo] = useState<CompressInfo | null>(null);
   const [loadingCompress, setLoadingCompress] = useState(false);
@@ -85,7 +86,7 @@ export default function MediaViewer({ client, item, open, onClose }: MediaViewer
 
   // Load compression estimate when an image is opened (never for WebP files).
   useEffect(() => {
-    if (!open || !item || isVideo || isWebp) {
+    if (!open || !item || isVideo || isWebp || detailContent) {
       setCompressInfo(null);
       return;
     }
@@ -95,7 +96,7 @@ export default function MediaViewer({ client, item, open, onClose }: MediaViewer
       .then(setCompressInfo)
       .catch(() => setCompressInfo(null))
       .finally(() => setLoadingCompress(false));
-  }, [open, item, isVideo, isWebp, client]);
+  }, [open, item, isVideo, isWebp, detailContent, client]);
 
   if (!item) return null;
 
@@ -176,8 +177,23 @@ export default function MediaViewer({ client, item, open, onClose }: MediaViewer
           />
         )}
 
-        {/* Compression estimate panel for images (never for files already in WebP) */}
-        {isImage && !isWebp && (
+        {detailContent ? (
+          <Paper
+            sx={{
+              mt: 1,
+              mx: 2,
+              mb: 2,
+              p: 1.5,
+              bgcolor: "rgba(24,26,31,0.95)",
+              border: "1px solid rgba(255,255,255,0.14)",
+              width: "100%",
+              maxWidth: 700,
+            }}
+          >
+            {detailContent}
+          </Paper>
+        ) : isImage && !isWebp && (
+          /* Compression estimate panel for images (never for files already in WebP). */
           <Paper
             sx={{
               mt: 1,

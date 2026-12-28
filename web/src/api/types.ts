@@ -132,6 +132,8 @@ export interface ScanProgress {
   stage: string | null;
   current_path: string | null;
   eta_seconds: number | null;
+  /** "enumerate" while the folder tree is being read, "analyze" afterwards. */
+  phase?: "enumerate" | "analyze";
 }
 
 export interface ItemStage {

@@ -441,11 +441,24 @@ class ScanStore:
         path_exts: frozenset[str] | None = None,
         limit: int = 50,
         offset: int = 0,
+        sort_by: str = "score",
+        sort_order: str = "asc",
     ) -> list[sqlite3.Row]:
         """List items joined with their scores; unscored items have NULL score fields."""
         where, params = self._build_item_filters(
             category, min_score, max_score, review_status, search, path_exts
         )
+        sort_columns = {
+            "path": "i.path",
+            "type": "i.media_type",
+            "size": "i.size_bytes",
+            "score": "s.total_score",
+            "category": "s.category",
+            "review": "i.review_status",
+            "modified": "i.modified_at",
+        }
+        sort_column = sort_columns.get(sort_by, "s.total_score")
+        direction = "DESC" if sort_order.lower() == "desc" else "ASC"
         rows = self._conn.query_all(
             f"""
             SELECT i.item_id, i.path, i.media_type, i.size_bytes, i.modified_at,
@@ -454,7 +467,7 @@ class ScanStore:
             FROM items i
             LEFT JOIN item_scores s ON s.item_id = i.item_id
             {where}
-            ORDER BY s.total_score ASC, i.path ASC
+            ORDER BY {sort_column} {direction}, i.path ASC
             LIMIT ? OFFSET ?
             """,
             [*params, limit, offset],

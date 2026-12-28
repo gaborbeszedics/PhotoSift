@@ -1282,6 +1282,44 @@ class TestScanServiceEvents:
         # Both items finished, so their stage entries are cleared.
         assert status["item_stages"] == {}
 
+    def test_enumerate_phase_exposed_while_reading(self):
+        """The folder-read stage is tracked before scan_start announces totals."""
+        from spmanager.api.app import ScanService
+        from spmanager.scanner import ScanEvent, ScanReport
+
+        class EnumerateScanner:
+            def __init__(self) -> None:
+                self.started = threading.Event()
+                self.release = threading.Event()
+
+            def scan(self, progress=None, on_event=None):
+                if on_event is not None:
+                    on_event(ScanEvent(type="stage", stage="enumerate"))
+                self.started.set()
+                self.release.wait(timeout=5)
+                if on_event is not None:
+                    on_event(ScanEvent(type="scan_start", processed=0, remaining=1, total=1))
+                    on_event(
+                        ScanEvent(
+                            type="item_done",
+                            item_id="a",
+                            path="/p/a.jpg",
+                            processed=1,
+                            remaining=0,
+                        )
+                    )
+                return ScanReport(total_items=1, new_items=1)
+
+        scanner = EnumerateScanner()
+        service = ScanService(lambda: scanner)
+        assert service.start() is True
+        assert scanner.started.wait(timeout=5)
+        progress = service.status()["progress"]
+        assert progress is not None
+        assert progress["phase"] == "enumerate"
+        assert progress["stage"] == "enumerate"
+        scanner.release.set()
+
 
 class TestReanalyzeEndpoint:
     """POST /api/items/{id}/reanalyze (rev 14 single-item re-analysis)."""
@@ -1318,6 +1356,51 @@ class TestReanalyzeEndpoint:
         seed_item(env.scan_store, "a")
         response = post(env.app, "/api/items/a/reanalyze", {"target": 5}, token)
         assert response.status == 400
+
+
+class TestSemanticUpdateEndpoint:
+    """PUT /api/items/{id}/semantic (rev 20 manual semantic corrections)."""
+
+    PAYLOAD = {
+        "quality_score": 0.7,
+        "relevance_score": 0.9,
+        "description": "a cat on a windowsill",
+        "tags": ["cat"],
+        "issues": [],
+    }
+
+    def test_unknown_item_is_404(self, env):
+        token = setup_admin(env.app)
+        response = put(env.app, "/api/items/nope/semantic", dict(self.PAYLOAD), token)
+        assert response.status == 404
+
+    def test_scanner_without_update_is_503(self, env):
+        token = setup_admin(env.app)
+        seed_item(env.scan_store, "a")
+        # FakeScanner has no update_semantic method.
+        response = put(env.app, "/api/items/a/semantic", dict(self.PAYLOAD), token)
+        assert response.status == 503
+
+    def test_out_of_range_score_is_400(self, env):
+        token = setup_admin(env.app)
+        seed_item(env.scan_store, "a")
+        payload = {**self.PAYLOAD, "quality_score": 5}
+        response = put(env.app, "/api/items/a/semantic", payload, token)
+        assert response.status == 400
+
+    def test_update_returns_detail(self, env):
+        token = setup_admin(env.app)
+        seed_item(env.scan_store, "a")
+
+        class SemanticUpdatingScanner(FakeScanner):
+            def update_semantic(self, item_id, payload):
+                return {"item": {"item_id": item_id}, "semantic": payload}
+
+        env.app.scan_service = type(env.app.scan_service)(lambda: SemanticUpdatingScanner())
+        response = put(env.app, "/api/items/a/semantic", dict(self.PAYLOAD), token)
+        assert response.status == 200
+        body = json.loads(response.body)
+        assert body["semantic"]["description"] == "a cat on a windowsill"
 
 
 class TestSessionCleanup:

@@ -56,6 +56,7 @@ class ScanReport:
 
 
 #: Analysis stages emitted per item, in order.
+STAGE_ENUMERATE = "enumerate"
 STAGE_PROBE = "probe"
 STAGE_CHECKS = "checks"
 STAGE_FRAME = "frame"
@@ -156,6 +157,11 @@ class IncrementalScanner:
         wrong (a normal incremental scan only touches new/changed items).
         """
         report = ScanReport()
+        # Announce the (potentially slow) folder-read phase before it starts so
+        # the UI can show feedback while ``list_items`` walks the tree; the
+        # total is unknown until enumeration finishes.
+        if on_event is not None:
+            on_event(ScanEvent(type="stage", stage=STAGE_ENUMERATE))
         items = self._source.list_items()
         report.total_items = len(items)
 
@@ -442,6 +448,42 @@ class IncrementalScanner:
     TECHNICAL_CHECKS = frozenset(
         {"resolution", "corruption", "video_duration", "black_frame", "blur", "exposure"}
     )
+
+    def update_semantic(self, item_id: str, payload: dict[str, object]) -> dict[str, object] | None:
+        """Persist a human-corrected semantic verdict and recalculate the item score."""
+        if self._store.get_item_meta(item_id) is None:
+            return None
+        try:
+            raw = json.dumps(payload, ensure_ascii=False)
+            from .vision.analysis import parse_analysis_response
+
+            semantic = parse_analysis_response(raw)
+        except (ValueError, TypeError):
+            return None
+        # Store the normalized verdict (trimmed/lowercased tags, clamped
+        # scores) so the cache always matches what scoring consumed.
+        normalized = json.dumps(
+            {
+                "quality_score": semantic.quality_score,
+                "relevance_score": semantic.relevance_score,
+                "description": semantic.description,
+                "tags": list(semantic.tags),
+                "issues": list(semantic.issues),
+            },
+            ensure_ascii=False,
+        )
+        self._store.save_semantic_cache(item_id, normalized)
+        self._record_vision_status(item_id, semantic)
+        results = self._stored_check_results(item_id)
+        score = score_item(results, semantic, self._scoring_config)
+        self._store.save_item_score(
+            item_id,
+            score.total_score,
+            score.category.value,
+            score.hard_rule_triggered,
+            json.dumps(score.contributions, sort_keys=True),
+        )
+        return self._store.get_item_detail(item_id)
 
     def reanalyze_item(self, item_id: str, target: str = "all") -> dict[str, object] | None:
         """Re-run analysis for one stored item and rescore it.

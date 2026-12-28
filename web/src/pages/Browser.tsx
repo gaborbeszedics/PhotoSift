@@ -17,6 +17,7 @@ import {
   TableCell,
   TableHead,
   TableRow,
+  TableSortLabel,
   TextField,
   Tooltip,
   Typography,
@@ -65,6 +66,8 @@ export default function Browser({ client, onOpenItem }: BrowserProps) {
   const [category, setCategory] = useState("");
   const [reviewStatus, setReviewStatus] = useState("");
   const [search, setSearch] = useState("");
+  const [sortBy, setSortBy] = useState<"path" | "type" | "size" | "score" | "category" | "review">("score");
+  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
   const [error, setError] = useState<string | null>(null);
   const [viewingItem, setViewingItem] = useState<ItemRow | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ItemRow | null>(null);
@@ -96,6 +99,8 @@ export default function Browser({ client, onOpenItem }: BrowserProps) {
         q: search || undefined,
         limit: PAGE_SIZE,
         offset,
+        sort: sortBy,
+        order: sortOrder,
       })
       .then((response) => {
         setItems(response.items);
@@ -103,7 +108,7 @@ export default function Browser({ client, onOpenItem }: BrowserProps) {
         setError(null);
       })
       .catch((err) => setError(String(err)));
-  }, [client, category, reviewStatus, search, offset]);
+  }, [client, category, reviewStatus, search, offset, sortBy, sortOrder]);
 
   useEffect(() => {
     load();
@@ -131,6 +136,14 @@ export default function Browser({ client, onOpenItem }: BrowserProps) {
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const currentPage = Math.floor(offset / PAGE_SIZE) + 1;
+  const requestSort = (column: typeof sortBy) => {
+    if (sortBy === column) setSortOrder((current) => (current === "asc" ? "desc" : "asc"));
+    else {
+      setSortBy(column);
+      setSortOrder("asc");
+    }
+    setOffset(0);
+  };
 
   return (
     <Box sx={{ display: "grid", gap: 2 }}>
@@ -185,13 +198,37 @@ export default function Browser({ client, onOpenItem }: BrowserProps) {
           <TableHead>
             <TableRow>
               <TableCell sx={{ width: 56 }}>{t("columnThumb")}</TableCell>
-              <TableCell>{t("columnName")}</TableCell>
+              <TableCell>
+                <TableSortLabel active={sortBy === "path"} direction={sortBy === "path" ? sortOrder : "asc"} onClick={() => requestSort("path")}>
+                  {t("columnName")}
+                </TableSortLabel>
+              </TableCell>
               <TableCell>{t("columnChecks")}</TableCell>
-              <TableCell>{t("columnType")}</TableCell>
-              <TableCell align="right">{t("columnSize")}</TableCell>
-              <TableCell align="right">{t("columnScore")}</TableCell>
-              <TableCell>{t("columnCategory")}</TableCell>
-              <TableCell>{t("columnReview")}</TableCell>
+              <TableCell>
+                <TableSortLabel active={sortBy === "type"} direction={sortBy === "type" ? sortOrder : "asc"} onClick={() => requestSort("type")}>
+                  {t("columnType")}
+                </TableSortLabel>
+              </TableCell>
+              <TableCell align="right">
+                <TableSortLabel active={sortBy === "size"} direction={sortBy === "size" ? sortOrder : "asc"} onClick={() => requestSort("size")}>
+                  {t("columnSize")}
+                </TableSortLabel>
+              </TableCell>
+              <TableCell align="right">
+                <TableSortLabel active={sortBy === "score"} direction={sortBy === "score" ? sortOrder : "asc"} onClick={() => requestSort("score")}>
+                  {t("columnScore")}
+                </TableSortLabel>
+              </TableCell>
+              <TableCell>
+                <TableSortLabel active={sortBy === "category"} direction={sortBy === "category" ? sortOrder : "asc"} onClick={() => requestSort("category")}>
+                  {t("columnCategory")}
+                </TableSortLabel>
+              </TableCell>
+              <TableCell>
+                <TableSortLabel active={sortBy === "review"} direction={sortBy === "review" ? sortOrder : "asc"} onClick={() => requestSort("review")}>
+                  {t("columnReview")}
+                </TableSortLabel>
+              </TableCell>
               <TableCell align="center" sx={{ width: 96, whiteSpace: "nowrap" }} />
             </TableRow>
           </TableHead>

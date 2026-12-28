@@ -386,16 +386,23 @@ class TestScanEvents:
         assert starts[0].remaining == 2
         assert starts[0].processed == 0
 
-    def test_scan_start_precedes_analysis_events(self, media_source, store):
-        # The total must be announced before any per-item work begins so the UI
-        # can show the full inventory immediately.
+    def test_enumerate_stage_precedes_scan_start(self, media_source, store):
+        # The folder-read phase must be announced before list_items() runs so
+        # the UI can show feedback while a large tree is being enumerated; the
+        # total only becomes known at scan_start, before any per-item work.
         media_source.set_items([make_item("a"), make_item("b")])
         scanner = IncrementalScanner(media_source, store)
         events = []
         scanner.scan(on_event=events.append)
-        assert events[0].type == "scan_start"
-        first_analysis = next(i for i, e in enumerate(events) if e.type in ("stage", "item_done"))
-        assert events.index(events[0]) < first_analysis
+        assert events[0].type == "stage"
+        assert events[0].stage == "enumerate"
+        start_idx = next(i for i, e in enumerate(events) if e.type == "scan_start")
+        first_analysis = next(
+            i
+            for i, e in enumerate(events)
+            if e.type in ("stage", "item_done") and e.stage != "enumerate"
+        )
+        assert start_idx < first_analysis
 
     def test_scan_start_reports_only_pending(self, media_source, store):
         media_source.set_items([make_item("a")])
@@ -421,7 +428,7 @@ class TestScanEvents:
         events = []
         scanner.scan(on_event=events.append)
         stages = [e.stage for e in events if e.type == "stage"]
-        assert stages == ["probe", "checks", "frame", "vision", "scoring"]
+        assert stages == ["enumerate", "probe", "checks", "frame", "vision", "scoring"]
 
     def test_item_done_carries_counts_and_eta(self, media_source, store):
         media_source.set_items([make_item("a"), make_item("b")])
@@ -593,3 +600,36 @@ class TestReanalyzeItem:
         assert detail is not None
         contributions = json.loads(detail["score"]["details_json"])
         assert "semantic" in contributions  # cached verdict still counted
+
+
+class TestSemanticUpdate:
+    """Human-corrected semantic verdicts are persisted and rescored (rev 20)."""
+
+    PAYLOAD = {
+        "quality_score": 0.9,
+        "relevance_score": 0.8,
+        "description": "a sunset over the lake",
+        "tags": ["Sunset", " lake "],
+        "issues": [],
+    }
+
+    def test_unknown_item_returns_none(self, media_source, store):
+        scanner = IncrementalScanner(media_source, store)
+        assert scanner.update_semantic("nope", dict(self.PAYLOAD)) is None
+
+    def test_update_persists_and_rescores(self, media_source, store):
+        media_source.set_items([make_item("a")])
+        scanner = IncrementalScanner(media_source, store)
+        scanner.scan()
+        detail = scanner.update_semantic("a", dict(self.PAYLOAD))
+        assert detail is not None
+        semantic = detail["semantic"]
+        assert semantic["description"] == "a sunset over the lake"
+        # Tags are normalized: trimmed and lowercased.
+        assert semantic["tags"] == ["sunset", "lake"]
+        # The stored score was recalculated with the corrected verdict.
+        contributions = json.loads(store.get_item_score("a")["details_json"])
+        assert "semantic" in contributions
+        # The cached payload reflects the correction, not the model output.
+        cached = json.loads(store.get_semantic_cache("a"))
+        assert cached["quality_score"] == 0.9

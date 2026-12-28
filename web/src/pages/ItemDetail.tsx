@@ -13,6 +13,7 @@ import {
   TableCell,
   TableHead,
   TableRow,
+  TextField,
   Tooltip,
   Typography,
 } from "@mui/material";
@@ -25,6 +26,8 @@ import type { ApiClient } from "../api/client";
 import type { ItemDetail as ItemDetailData, ReviewStatus } from "../api/types";
 import { categoryColor, categoryLabelT, formatBytes, formatDate, formatScore, hardRuleLabel } from "../format";
 import { useI18n, type MessageKey } from "../i18n";
+import MediaViewer from "../components/MediaViewer";
+import Thumbnail from "../components/Thumbnail";
 
 interface ItemDetailProps {
   client: ApiClient;
@@ -95,6 +98,14 @@ export default function ItemDetail({ client, itemId, onBack }: ItemDetailProps) 
   const [detail, setDetail] = useState<ItemDetailData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [semanticDraft, setSemanticDraft] = useState<{
+    quality_score: number;
+    relevance_score: number;
+    description: string;
+    tags: string[];
+    issues: string[];
+  } | null>(null);
   /** Check target currently being re-analyzed (disables its button). */
   const [rerunning, setRerunning] = useState<string | null>(null);
 
@@ -111,6 +122,20 @@ export default function ItemDetail({ client, itemId, onBack }: ItemDetailProps) 
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (!detail?.semantic) {
+      setSemanticDraft(null);
+      return;
+    }
+    setSemanticDraft({
+      quality_score: detail.semantic.quality_score ?? 0,
+      relevance_score: detail.semantic.relevance_score ?? 0,
+      description: detail.semantic.description ?? "",
+      tags: detail.semantic.tags ?? [],
+      issues: detail.semantic.issues ?? [],
+    });
+  }, [detail?.semantic]);
 
   /** Re-run one analysis target; the backend rescores the item afterwards. */
   const rerun = async (target: string) => {
@@ -134,6 +159,18 @@ export default function ItemDetail({ client, itemId, onBack }: ItemDetailProps) 
       setError(String(err));
     } finally {
       setRerunning(null);
+    }
+  };
+
+  const saveSemantic = async () => {
+    if (!semanticDraft) return;
+    try {
+      const updated = await client.updateSemantic(itemId, semanticDraft);
+      setDetail(updated);
+      setError(null);
+      setNotice(t("semanticSaved"));
+    } catch (err) {
+      setError(String(err));
     }
   };
 
@@ -368,28 +405,116 @@ export default function ItemDetail({ client, itemId, onBack }: ItemDetailProps) 
             </span>
           </Tooltip>
         </Box>
-        {semantic ? (
-          <>
-            {semantic.description && <Typography>{semantic.description}</Typography>}
-            <Box sx={{ mt: 1, display: "flex", gap: 1, flexWrap: "wrap" }}>
-              {(semantic.tags ?? []).map((tag) => (
-                <Chip key={tag} size="small" label={tag} />
-              ))}
-              {(semantic.issues ?? []).map((issue) => (
-                <Chip key={issue} size="small" color="warning" variant="outlined" label={issue} />
-              ))}
+        {semantic && semanticDraft ? (
+          <Box sx={{ display: "flex", gap: 2, alignItems: "flex-start", flexWrap: "wrap" }}>
+            <Box
+              sx={{ cursor: "pointer", flexShrink: 0 }}
+              onClick={() => setPreviewOpen(true)}
+              role="button"
+              aria-label={t("viewMedia")}
+            >
+              <Thumbnail
+                client={client}
+                itemId={itemId}
+                alt={item.path}
+                height={120}
+                sx={{ width: 160, borderRadius: 1, display: "block" }}
+              />
+              <Typography variant="caption" color="primary" sx={{ display: "block", textAlign: "center", mt: 0.5 }}>
+                {t("viewMedia")}
+              </Typography>
             </Box>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-              quality {formatScore(semantic.quality_score ?? null)} · relevance{" "}
-              {formatScore(semantic.relevance_score ?? null)}
-            </Typography>
-          </>
+            <Box sx={{ display: "grid", gap: 1, flex: "1 1 420px" }}>
+              <TextField
+                label={t("semanticDescription")}
+                value={semanticDraft.description}
+                onChange={(event) => setSemanticDraft((draft) => draft ? { ...draft, description: event.target.value } : draft)}
+                multiline
+                minRows={2}
+                size="small"
+              />
+              <TextField
+                label={t("semanticTags")}
+                value={semanticDraft.tags.join(", ")}
+                onChange={(event) => setSemanticDraft((draft) => draft ? { ...draft, tags: event.target.value.split(",").map((tag) => tag.trim()).filter(Boolean) } : draft)}
+                size="small"
+              />
+              <TextField
+                label={t("semanticIssues")}
+                value={semanticDraft.issues.join(", ")}
+                onChange={(event) => setSemanticDraft((draft) => draft ? { ...draft, issues: event.target.value.split(",").map((issue) => issue.trim()).filter(Boolean) } : draft)}
+                size="small"
+              />
+              <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
+                <TextField
+                  label={t("semanticQuality")}
+                  type="number"
+                  inputProps={{ min: 0, max: 1, step: 0.01 }}
+                  value={semanticDraft.quality_score}
+                  onChange={(event) => setSemanticDraft((draft) => draft ? { ...draft, quality_score: Math.max(0, Math.min(1, Number(event.target.value))) } : draft)}
+                  size="small"
+                  sx={{ width: 160 }}
+                />
+                <TextField
+                  label={t("semanticRelevance")}
+                  type="number"
+                  inputProps={{ min: 0, max: 1, step: 0.01 }}
+                  value={semanticDraft.relevance_score}
+                  onChange={(event) => setSemanticDraft((draft) => draft ? { ...draft, relevance_score: Math.max(0, Math.min(1, Number(event.target.value))) } : draft)}
+                  size="small"
+                  sx={{ width: 160 }}
+                />
+                <Button variant="contained" size="small" onClick={saveSemantic}>
+                  {t("saveSemantic")}
+                </Button>
+              </Box>
+            </Box>
+          </Box>
         ) : (
           <Alert severity="warning" variant="outlined">
             {visionFailed ? t("semanticFailed") : t("semanticUnavailable")}
           </Alert>
         )}
       </Paper>
+
+      {semanticDraft && (
+        <MediaViewer
+          client={client}
+          item={{ ...item, item_id: itemId }}
+          open={previewOpen}
+          onClose={() => setPreviewOpen(false)}
+          detailContent={
+            <Box sx={{ display: "grid", gap: 1 }}>
+              <TextField
+                label={t("semanticDescription")}
+                value={semanticDraft.description}
+                onChange={(event) => setSemanticDraft((draft) => draft ? { ...draft, description: event.target.value } : draft)}
+                multiline
+                minRows={2}
+                size="small"
+                sx={{ "& .MuiInputBase-input": { color: "white" }, "& .MuiInputLabel-root": { color: "rgba(255,255,255,0.7)" } }}
+              />
+              <TextField
+                label={t("semanticTags")}
+                value={semanticDraft.tags.join(", ")}
+                onChange={(event) => setSemanticDraft((draft) => draft ? { ...draft, tags: event.target.value.split(",").map((tag) => tag.trim()).filter(Boolean) } : draft)}
+                size="small"
+                sx={{ "& .MuiInputBase-input": { color: "white" }, "& .MuiInputLabel-root": { color: "rgba(255,255,255,0.7)" } }}
+              />
+              <TextField
+                label={t("semanticIssues")}
+                value={semanticDraft.issues.join(", ")}
+                onChange={(event) => setSemanticDraft((draft) => draft ? { ...draft, issues: event.target.value.split(",").map((issue) => issue.trim()).filter(Boolean) } : draft)}
+                size="small"
+                sx={{ "& .MuiInputBase-input": { color: "white" }, "& .MuiInputLabel-root": { color: "rgba(255,255,255,0.7)" } }}
+              />
+              <Button variant="contained" size="small" onClick={saveSemantic} sx={{ justifySelf: "start" }}>
+                {t("saveSemantic")}
+              </Button>
+            </Box>
+          }
+        />
+      )}
 
       {duplicates.length > 0 && (
         <Paper sx={{ p: 2 }}>

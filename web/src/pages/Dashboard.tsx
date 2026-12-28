@@ -22,7 +22,7 @@ import type { ApiClient } from "../api/client";
 import type { StatsResponse } from "../api/types";
 import { useScanEvents } from "../api/useScanEvents";
 import ReviewQueue from "../components/ReviewQueue";
-import { useI18n } from "../i18n";
+import { useI18n, type MessageKey } from "../i18n";
 
 interface DashboardProps {
   client: ApiClient;
@@ -32,15 +32,19 @@ interface DashboardProps {
 
 const POLL_INTERVAL_MS = 2000;
 
-function stageLabel(stage: string): string {
-  const labels: Record<string, string> = {
-    probe: "FFprobe",
-    checks: "Checks",
-    frame: "Frame",
-    vision: "Vision AI",
-    scoring: "Scoring",
-  };
-  return labels[stage] ?? stage;
+/** i18n key for each scanner stage; unknown stages fall back to the raw name. */
+const STAGE_KEYS: Record<string, MessageKey> = {
+  enumerate: "stageEnumerate",
+  probe: "stageProbe",
+  checks: "stageChecks",
+  frame: "stageFrame",
+  vision: "stageVision",
+  scoring: "stageScoring",
+};
+
+function stageLabel(t: (key: MessageKey) => string, stage: string): string {
+  const key = STAGE_KEYS[stage];
+  return key ? t(key) : stage;
 }
 
 function formatDuration(seconds: number): string {
@@ -280,34 +284,82 @@ export default function Dashboard({ client, onOpenItem, onNavigateSettings }: Da
         )}
         {scan.state === "running" && scan.progress && (
           <Box sx={{ mt: 2 }}>
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 0.5 }}>
-              <Typography variant="body2">
-                {t("scanProgress")}: {scan.progress.processed}/{scan.progress.total}
-              </Typography>
-              {scan.progress.stage && (
-                <Chip size="small" label={stageLabel(scan.progress.stage)} color="info" />
-              )}
-              {scan.progress.eta_seconds !== null && (
-                <Typography variant="body2" color="text.secondary">
-                  {t("scanEta")}: ~{formatDuration(scan.progress.eta_seconds)}
-                </Typography>
-              )}
-            </Box>
-            <LinearProgress
-              variant="determinate"
-              value={
-                scan.progress.total > 0
-                  ? (scan.progress.processed / scan.progress.total) * 100
-                  : 0
-              }
-            />
-            {scan.progress.current_path && (
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{ display: "block", mt: 0.5, wordBreak: "break-all" }}
-              >
-                {scan.progress.current_path}
+            {scan.progress.phase === "enumerate" ? (
+              <>
+                {/* Folder tree is still being read: the total is unknown, so
+                    show an indeterminate bar instead of a stuck 0/N. */}
+                <Typography variant="body2">{t("scanEnumerating")}</Typography>
+                <LinearProgress sx={{ mt: 0.5 }} />
+              </>
+            ) : (
+              <>
+                <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 0.5 }}>
+                  <Typography variant="body2">
+                    {t("scanProgress")}: {scan.progress.processed}/{scan.progress.total}
+                  </Typography>
+                  {scan.progress.stage && (
+                    <Chip size="small" label={stageLabel(t, scan.progress.stage)} color="info" />
+                  )}
+                  {scan.progress.eta_seconds !== null && (
+                    <Typography variant="body2" color="text.secondary">
+                      {t("scanEta")}: ~{formatDuration(scan.progress.eta_seconds)}
+                    </Typography>
+                  )}
+                </Box>
+                <LinearProgress
+                  variant="determinate"
+                  value={
+                    scan.progress.total > 0
+                      ? (scan.progress.processed / scan.progress.total) * 100
+                      : 0
+                  }
+                />
+                {scan.progress.current_path && (
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ display: "block", mt: 0.5, wordBreak: "break-all" }}
+                  >
+                    {scan.progress.current_path}
+                  </Typography>
+                )}
+              </>
+            )}
+          </Box>
+        )}
+        {/* Per-file stage tracker: with parallel workers several files are in
+            flight at once, so list each one's current analysis phase. */}
+        {scan.state === "running" && scan.item_stages && Object.keys(scan.item_stages).length > 0 && (
+          <Box sx={{ mt: 2 }}>
+            <Typography variant="body2" color="text.secondary">
+              {t("scanActiveFiles")} ({Object.keys(scan.item_stages).length})
+            </Typography>
+            {Object.entries(scan.item_stages)
+              .slice(0, 10)
+              .map(([itemId, stage]) => (
+                <Box
+                  key={itemId}
+                  sx={{ display: "flex", alignItems: "center", gap: 1, mt: 0.5 }}
+                >
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    color="info"
+                    label={stageLabel(t, stage.stage ?? "")}
+                  />
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    noWrap
+                    sx={{ maxWidth: 480 }}
+                  >
+                    {stage.path}
+                  </Typography>
+                </Box>
+              ))}
+            {Object.keys(scan.item_stages).length > 10 && (
+              <Typography variant="caption" color="text.disabled" sx={{ display: "block", mt: 0.5 }}>
+                {t("scanActiveFilesMore", { count: String(Object.keys(scan.item_stages).length - 10) })}
               </Typography>
             )}
           </Box>
