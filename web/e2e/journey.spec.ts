@@ -62,8 +62,46 @@ test("browse search opens the item detail with score and semantics", async ({ pa
   await row.click();
   await expect(page.getByRole("heading", { name: "/photos/demo/sunset-beach.jpg" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "0.92" })).toBeVisible();
+  // Score breakdown: localized headers + the per-check meaning column.
+  await expect(page.getByRole("columnheader", { name: "Contribution" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "What it means" })).toBeVisible();
+  await expect(page.getByText(/Laplacian variance/)).toBeVisible();
+  // The info icon opens a popover explaining the panel.
+  const breakdownCard = page
+    .getByText("Score breakdown")
+    .locator("xpath=ancestor::div[contains(@class,'MuiPaper')]");
+  await breakdownCard.getByRole("button", { name: "Explain this panel" }).click();
+  await expect(page.getByText("About the score breakdown")).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.getByText("Semantic analysis")).toBeVisible();
   await expect(page.getByText("A sunset over the beach with warm colors.")).toBeVisible();
+});
+
+test("item detail columns are localized in Hungarian", async ({ page }) => {
+  await signIn(page);
+  const menuButton = page.getByLabel("language menu");
+  await menuButton.click();
+  await page.getByRole("menuitem", { name: "Magyar" }).click();
+  await page.getByRole("tab", { name: "Böngészés" }).click();
+  await page.getByLabel("Keresés útvonalra…").fill("sunset");
+  await page.getByText("sunset-beach.jpg", { exact: true }).click();
+  await expect(page.getByRole("columnheader", { name: "Hozzájárulás" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Jelentés" })).toBeVisible();
+  await expect(page.getByText(/Laplacian-varianciából/)).toBeVisible();
+  // Technical checks panel headers are localized too (scope to that card:
+  // "Ellenőrzés" also appears as the breakdown table's first column).
+  const techCard = page
+    .getByText("Technikai ellenőrzések")
+    .locator("xpath=ancestor::div[contains(@class,'MuiPaper')]");
+  await expect(techCard.getByRole("columnheader", { name: "Ellenőrzés" })).toBeVisible();
+  await expect(techCard.getByRole("columnheader", { name: "Állapot" })).toBeVisible();
+  // The info popover is localized too.
+  await techCard.getByRole("button", { name: "A panel magyarázata" }).click();
+  await expect(page.getByText("A technikai ellenőrzésekről")).toBeVisible();
+  await page.keyboard.press("Escape");
+  // Switch back so later tests keep seeing English.
+  await menuButton.click();
+  await page.getByRole("menuitem", { name: "English" }).click();
 });
 
 test("review workflow marks an item as reviewed", async ({ page }) => {

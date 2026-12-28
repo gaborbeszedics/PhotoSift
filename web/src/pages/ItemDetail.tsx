@@ -6,6 +6,7 @@ import {
   Divider,
   IconButton,
   Paper,
+  Popover,
   Snackbar,
   Table,
   TableBody,
@@ -16,18 +17,56 @@ import {
   Typography,
 } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import { useCallback, useEffect, useState } from "react";
 
 import type { ApiClient } from "../api/client";
 import type { ItemDetail as ItemDetailData, ReviewStatus } from "../api/types";
 import { categoryColor, categoryLabelT, formatBytes, formatDate, formatScore, hardRuleLabel } from "../format";
-import { useI18n } from "../i18n";
+import { useI18n, type MessageKey } from "../i18n";
 
 interface ItemDetailProps {
   client: ApiClient;
   itemId: string;
   onBack: () => void;
+}
+
+/** i18n key with the short explanation of each check's meaning. */
+const MEANING_KEYS: Record<string, MessageKey> = {
+  black_frame: "meaningBlackFrame",
+  blur: "meaningBlur",
+  corruption: "meaningCorruption",
+  exposure: "meaningExposure",
+  resolution: "meaningResolution",
+  video_duration: "meaningVideoDuration",
+  semantic: "meaningSemantic",
+};
+
+/** Info icon in a panel's top-right corner opening a short explanation popover. */
+function InfoHelp({ label, title, body }: { label: string; title: string; body: string }) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  return (
+    <>
+      <IconButton size="small" aria-label={label} onClick={(event) => setAnchor(event.currentTarget)}>
+        <InfoOutlinedIcon fontSize="small" />
+      </IconButton>
+      <Popover
+        open={anchor !== null}
+        anchorEl={anchor}
+        onClose={() => setAnchor(null)}
+        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+        transformOrigin={{ vertical: "top", horizontal: "right" }}
+      >
+        <Box sx={{ p: 2, maxWidth: 420 }}>
+          <Typography variant="subtitle2">{title}</Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+            {body}
+          </Typography>
+        </Box>
+      </Popover>
+    </>
+  );
 }
 
 /** Reasons that mean "the check could not be performed" (partial analysis). */
@@ -118,6 +157,9 @@ export default function ItemDetail({ client, itemId, onBack }: ItemDetailProps) 
   if (!detail) return <Typography>…</Typography>;
 
   const { item, score, checks, semantic, duplicates } = detail;
+  // Lookup by check name so the breakdown table can join contributions with
+  // the measured scores shown in the technical-checks panel.
+  const checkByName = new Map(checks.map((check) => [check.check_name, check]));
   // A check that could not be performed (or a missing semantic verdict) means
   // the stored score only covers part of the analysis.
   const partialChecks = checks.filter((check) => partialReason(check.details_json) !== null);
@@ -203,37 +245,61 @@ export default function ItemDetail({ client, itemId, onBack }: ItemDetailProps) 
       </Paper>
 
       <Paper sx={{ p: 2 }}>
-        <Typography variant="h6" gutterBottom>
-          {t("scoreBreakdown")}
-        </Typography>
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <Typography variant="h6">{t("scoreBreakdown")}</Typography>
+          <InfoHelp
+            label={t("infoPanelHelp")}
+            title={t("scoreBreakdownInfoTitle")}
+            body={t("scoreBreakdownInfoBody")}
+          />
+        </Box>
         <Table size="small">
           <TableHead>
             <TableRow>
-              <TableCell>Check</TableCell>
-              <TableCell align="right">Contribution</TableCell>
+              <TableCell>{t("columnCheck")}</TableCell>
+              <TableCell align="right">{t("columnContribution")}</TableCell>
+              <TableCell>{t("columnMeaning")}</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
-            {Object.entries(contributions).map(([name, value]) => (
-              <TableRow key={name}>
-                <TableCell>{name}</TableCell>
-                <TableCell align="right">{value.toFixed(3)}</TableCell>
-              </TableRow>
-            ))}
+            {Object.entries(contributions).map(([name, value]) => {
+              const meaningKey = MEANING_KEYS[name];
+              const check = checkByName.get(name);
+              const partial = check ? partialReason(check.details_json) : null;
+              let meaning = meaningKey ? t(meaningKey) : "—";
+              if (check && partial === null) {
+                meaning += ` · ${t("meaningAchieved", {
+                  score: check.score.toFixed(2),
+                  status: check.passed ? t("passed") : t("failed"),
+                })}`;
+              }
+              return (
+                <TableRow key={name}>
+                  <TableCell>{name}</TableCell>
+                  <TableCell align="right">{value.toFixed(3)}</TableCell>
+                  <TableCell>{meaning}</TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       </Paper>
 
       <Paper sx={{ p: 2 }}>
-        <Typography variant="h6" gutterBottom>
-          {t("technicalChecks")}
-        </Typography>
+        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <Typography variant="h6">{t("technicalChecks")}</Typography>
+          <InfoHelp
+            label={t("infoPanelHelp")}
+            title={t("technicalChecksInfoTitle")}
+            body={t("technicalChecksInfoBody")}
+          />
+        </Box>
         <Table size="small">
           <TableHead>
             <TableRow>
-              <TableCell>Check</TableCell>
+              <TableCell>{t("columnCheck")}</TableCell>
               <TableCell>{t("columnScore")}</TableCell>
-              <TableCell>Status</TableCell>
+              <TableCell>{t("columnStatus")}</TableCell>
               <TableCell align="center" sx={{ width: 48 }} />
             </TableRow>
           </TableHead>

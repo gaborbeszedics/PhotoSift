@@ -12,6 +12,7 @@ Environment:
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import tempfile
@@ -63,6 +64,17 @@ def seed(store: ScanStore) -> None:
         ),
         ("screenshot-doc", MediaType.PHOTO, 900_000, 0.45, "review", None),
     ]
+    # A realistic score breakdown for the item opened in the E2E detail test,
+    # so the "What it means" column has rows to render.
+    demo_details = {
+        "sunset-beach": {
+            "black_frame": 0.200,
+            "blur": 0.138,
+            "corruption": 0.200,
+            "exposure": 0.075,
+            "resolution": 0.150,
+        },
+    }
     for item_id, media_type, size, score, category, hard_rule in demo:
         ext = "jpg" if media_type is MediaType.PHOTO else "mp4"
         store.upsert_item(
@@ -75,7 +87,9 @@ def seed(store: ScanStore) -> None:
             height=3000,
             duration_seconds=8.0 if media_type is MediaType.VIDEO else None,
         )
-        store.save_item_score(item_id, score, category, hard_rule, "{}")
+        store.save_item_score(
+            item_id, score, category, hard_rule, json.dumps(demo_details.get(item_id, {}))
+        )
         store.save_check_result(item_id, "resolution", True, 1.0)
         store.save_check_result(item_id, "blur", score > 0.5, score)
     store.save_semantic_cache(
