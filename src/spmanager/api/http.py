@@ -111,10 +111,16 @@ class Response:
         )
 
     @classmethod
-    def bytes(cls, data: bytes, *, content_type: str, status: int = 200) -> Response:
+    def bytes(
+        cls,
+        data: bytes,
+        *,
+        content_type: str,
+        status: int = 200,
+        extra_headers: dict[str, str] | None = None,
+    ) -> Response:
         """Raw binary response (thumbnails, exports)."""
-        return cls(
-            status=status,
-            body=data,
-            headers={"Content-Type": content_type},
-        )
+        headers = {"Content-Type": content_type}
+        if extra_headers:
+            headers.update(extra_headers)
+        return cls(status=status, body=data, headers=headers)

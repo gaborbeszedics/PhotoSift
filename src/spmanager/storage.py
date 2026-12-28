@@ -224,6 +224,39 @@ class ScanStore:
     def get_check_results(self, item_id: str) -> list[sqlite3.Row]:
         return self._conn.query_all("SELECT * FROM check_results WHERE item_id = ?", (item_id,))
 
+    def delete_check_result(self, item_id: str, check_name: str) -> None:
+        """Remove one stored check row (used to clear the vision-failure marker)."""
+        self._conn.execute(
+            "DELETE FROM check_results WHERE item_id = ? AND check_name = ?",
+            (item_id, check_name),
+        )
+        self._conn.commit()
+
+    def get_checks_for_items(self, item_ids: list[str]) -> dict[str, list[dict[str, object]]]:
+        """Batch-load compact check summaries for many items in one query.
+
+        Returns ``item_id -> [{check_name, passed}, …]`` so list endpoints can
+        attach per-item check status without an N+1 query round trip.
+        """
+        if not item_ids:
+            return {}
+        placeholders = ",".join("?" * len(item_ids))
+        rows = self._conn.query_all(
+            f"""
+            SELECT item_id, check_name, passed
+            FROM check_results
+            WHERE item_id IN ({placeholders})
+            ORDER BY item_id, check_name
+            """,
+            list(item_ids),
+        )
+        result: dict[str, list[dict[str, object]]] = {}
+        for row in rows:
+            result.setdefault(str(row["item_id"]), []).append(
+                {"check_name": str(row["check_name"]), "passed": bool(row["passed"])}
+            )
+        return result
+
     # -- duplicate detection ----------------------------------------------
 
     def save_dhash(self, item_id: str, dhash: int) -> None:
@@ -407,6 +440,11 @@ class ScanStore:
         """Filesystem path of one item, or None when unknown."""
         row = self._conn.query_one("SELECT path FROM items WHERE item_id = ?", (item_id,))
         return row["path"] if row is not None else None
+
+    def get_item_meta(self, item_id: str) -> dict[str, object] | None:
+        """Full ``items`` row as a dict, for rebuilding a MediaItem on re-analysis."""
+        row = self._conn.query_one("SELECT * FROM items WHERE item_id = ?", (item_id,))
+        return dict(row) if row is not None else None
 
     def get_item_detail(self, item_id: str) -> dict[str, object] | None:
         """Full detail for one item: metadata, score, checks, semantic payload, duplicates."""

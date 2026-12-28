@@ -99,6 +99,15 @@ describe("ApiClient", () => {
     expect(fetchMock.mock.calls[0][0]).toBe("/api/scan");
   });
 
+  it("adds the full flag to startScan for a full re-scan", async () => {
+    const fetchMock = mockFetch({ body: { started: true } });
+    const client = new ApiClient();
+    await client.startScan("hu", true);
+    const url = fetchMock.mock.calls[0][0] as string;
+    expect(url).toContain("lang=hu");
+    expect(url).toContain("full=1");
+  });
+
   it("posts to the scan reset endpoint", async () => {
     const fetchMock = mockFetch({ body: { cleared: true, removed: 3 } });
     const client = new ApiClient();

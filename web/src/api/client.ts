@@ -118,6 +118,17 @@ export class ApiClient {
   }
 
   /**
+   * Re-run analysis for one item and rescore it. ``target`` is "all",
+   * "vision" (semantic only), or a technical check name; any technical target
+   * re-runs the whole technical set (they share one FFprobe pass).
+   */
+  reanalyzeItem(itemId: string, target = "all"): Promise<ItemDetail> {
+    return this.request("POST", `/api/items/${encodeURIComponent(itemId)}/reanalyze`, {
+      target,
+    });
+  }
+
+  /**
    * URL for an item's JPEG preview frame. Image requests cannot carry
    * Authorization headers, so the token travels as a query parameter.
    */
@@ -174,8 +185,11 @@ export class ApiClient {
     return this.request("GET", "/api/stats");
   }
 
-  startScan(lang?: string): Promise<{ started: boolean }> {
-    const query = lang ? `?lang=${encodeURIComponent(lang)}` : "";
+  startScan(lang?: string, full = false): Promise<{ started: boolean }> {
+    const params = new URLSearchParams();
+    if (lang) params.set("lang", lang);
+    if (full) params.set("full", "1");
+    const query = params.toString() ? `?${params.toString()}` : "";
     return this.request("POST", `/api/scan${query}`);
   }
 

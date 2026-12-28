@@ -40,7 +40,7 @@ def test_makefile_exists() -> None:
     [
         ("SPK_NAME", "photosift"),
         ("SPK_VERS", "0.1.0"),
-        ("SPK_REV", "13"),
+        ("SPK_REV", "14"),
         ("SPK_ICON", "src/photosift.png"),
         ("PYTHON_PACKAGE", "python314"),
         ("STARTABLE", "yes"),

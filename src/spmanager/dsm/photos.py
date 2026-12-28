@@ -72,7 +72,9 @@ def parse_filestation_response(payload: dict[str, Any], folder_path: str) -> lis
             continue
         modified_raw = entry.get("mtime") or entry.get("modified_time")
         try:
-            modified_at = datetime.fromtimestamp(int(modified_raw), tz=UTC)
+            # FileStation may report mtime as int, float, or numeric string;
+            # int("1699999999.5") would raise and silently fall back to "now".
+            modified_at = datetime.fromtimestamp(int(float(modified_raw)), tz=UTC)
         except (TypeError, ValueError):
             modified_at = datetime.now(UTC)
         items.append(
@@ -114,7 +116,13 @@ class SynologyPhotosSource:
             items.extend(parse_filestation_response(data, self._folder_path))
             additional = data.get("additional") or {}
             next_offset = additional.get("offset")
-            if not isinstance(next_offset, int) or next_offset <= start:
+            if isinstance(next_offset, int) and next_offset > start:
+                start = next_offset
+            elif len(data.get("files") or []) >= _PAGE_SIZE:
+                # Some FileStation versions omit ``additional.offset``; stepping
+                # by the page size keeps large libraries from being silently
+                # truncated after the first page.
+                start += _PAGE_SIZE
+            else:
                 break
-            start = next_offset
         return items

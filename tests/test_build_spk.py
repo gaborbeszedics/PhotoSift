@@ -289,6 +289,19 @@ def test_preuninst_backs_up_data_when_wizard_says_keep() -> None:
     assert script.rstrip().endswith("exit 0")
 
 
+def test_preuninst_deletes_data_when_wizard_says_no_keep() -> None:
+    """DSM does NOT remove ${SYNOPKG_PKGVAR} on uninstall, so when the user
+    unchecks 'keep data' the preuninst hook must delete it explicitly."""
+    script = build_spk.HOOK_SCRIPTS["preuninst"]
+    # The explicit opt-out branch deletes the package var directory.
+    assert '"${wizard_keep_data}" = "false"' in script
+    assert 'rm -rf "${PKG_VAR}"' in script
+    # Deletion only happens on real uninstall (inside the UNINSTALL guard).
+    uninstall_idx = script.index('"UNINSTALL"')
+    delete_idx = script.index('rm -rf "${PKG_VAR}"')
+    assert uninstall_idx < delete_idx
+
+
 def test_uninstall_wizard_ships_keep_data_checkbox() -> None:
     wizard = (build_spk.WIZARD_DIR / "uninstall_uifile").read_text(encoding="utf-8")
     assert "wizard_keep_data" in wizard

@@ -1,5 +1,11 @@
 /** Types mirroring the backend API payloads (spmanager.api). */
 
+/** Compact per-item check summary attached to list rows (GET /api/items). */
+export interface ItemCheckSummary {
+  check_name: string;
+  passed: boolean;
+}
+
 export interface ItemRow {
   item_id: string;
   path: string;
@@ -13,6 +19,8 @@ export interface ItemRow {
   total_score: number | null;
   category: string | null;
   hard_rule: string | null;
+  /** Check status summary; present on list responses (may be empty). */
+  checks?: ItemCheckSummary[];
 }
 
 export interface ItemListResponse {

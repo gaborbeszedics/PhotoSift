@@ -65,6 +65,8 @@ class Scannable(Protocol):
         self,
         progress: Callable[[MediaItem], None] | None = None,
         on_event: Callable[[ScanEvent], None] | None = None,
+        *,
+        force_full: bool = False,
     ) -> ScanReport: ...
 
 
@@ -111,14 +113,17 @@ class ScanService:
         #: item_id -> current stage/path while items are being analyzed in
         #: parallel (Phase 2); cleared when an item finishes.
         self.item_stages: dict[str, dict[str, Any]] = {}
+        #: Set by start(force_full=True): re-analyze every stored item.
+        self._force_full = False
 
-    def start(self) -> bool:
-        """Begin a scan in the background; returns False when one is running."""
+    def start(self, *, force_full: bool = False) -> bool:
+        """Start a scan in the background. Returns False if one is running."""
         with self._lock:
             if self.state == "running":
                 return False
             self.state = "running"
             self.error = None
+            self._force_full = force_full
             self.progress = None
             self.item_stages = {}
             self._ever_started = True
@@ -134,6 +139,21 @@ class ScanService:
                 "progress": self.progress,
                 "item_stages": dict(self.item_stages),
             }
+
+    def reanalyze(self, item_id: str, target: str = "all") -> dict[str, Any] | None:
+        """Re-run analysis for one stored item and rescore it.
+
+        Builds a fresh scanner from the factory so the current settings (vision
+        endpoint, scoring weights, worker config) apply. Returns the updated
+        item detail, or None when the item is unknown or the configured source
+        does not support single-item re-analysis.
+        """
+        scanner = self._factory()
+        method = getattr(scanner, "reanalyze_item", None)
+        if not callable(method):
+            return None
+        result: dict[str, Any] | None = method(item_id, target)
+        return result
 
     def _on_scan_event(self, event: ScanEvent) -> None:
         """Track scanner progress events and forward them to SSE subscribers."""
@@ -186,7 +206,12 @@ class ScanService:
             def on_item(item: MediaItem) -> None:
                 self._publish({"type": "item", "item_id": item.item_id, "path": item.path})
 
-            report = scanner.scan(progress=on_item, on_event=self._on_scan_event)
+            if self._force_full:
+                report = scanner.scan(
+                    progress=on_item, on_event=self._on_scan_event, force_full=True
+                )
+            else:
+                report = scanner.scan(progress=on_item, on_event=self._on_scan_event)
             with self._lock:
                 self.last_report = asdict(report)
                 self.state = "done"
@@ -249,6 +274,12 @@ class App:
         self.scan_service = ScanService(scanner_factory)
         self._router = Router()
         self._register_routes()
+        #: Throttle for opportunistic expired-session cleanup (see ``handle``).
+        self._last_session_cleanup = time.monotonic()
+
+    #: Expired session rows are purged at most once per hour, on authenticated
+    #: requests, so tokens cannot accumulate without adding per-request cost.
+    _SESSION_CLEANUP_INTERVAL_SECONDS = 3600.0
 
     # -- routing ------------------------------------------------------------
 
@@ -269,6 +300,7 @@ class App:
         add("GET", "/api/auth/me", self._auth_me)
         add("GET", "/api/items", self._list_items)
         add("GET", "/api/items/{item_id}", self._get_item)
+        add("POST", "/api/items/{item_id}/reanalyze", self._reanalyze_item)
         add("PUT", "/api/items/{item_id}/review", self._set_review)
         add("GET", "/api/stats", self._stats)
         add("POST", "/api/scan", self._scan_start)
@@ -295,6 +327,7 @@ class App:
             authenticated = token is not None and self._auth.validate(token)
             if not self._is_public(request.path) and not authenticated:
                 raise ApiError(401, "authentication required")
+            self._maybe_cleanup_sessions()
             return handler(request, params)
         except ApiError as exc:
             return Response.json({"error": exc.message}, status=exc.status)
@@ -304,6 +337,19 @@ class App:
             return True
         # First-run setup is open until an admin account exists.
         return path == "/api/auth/setup" and not self._auth.has_users()
+
+    def _maybe_cleanup_sessions(self) -> None:
+        """Purge expired session tokens at most once per hour (best effort)."""
+        now = time.monotonic()
+        if now - self._last_session_cleanup < self._SESSION_CLEANUP_INTERVAL_SECONDS:
+            return
+        self._last_session_cleanup = now
+        try:
+            removed = self._auth.cleanup_expired()
+            if removed:
+                logger.info("cleaned up %d expired session tokens", removed)
+        except Exception:  # noqa: BLE001 - cleanup must never break a request
+            logger.exception("session cleanup failed")
 
     # -- query helpers ---------------------------------------------------------
 
@@ -407,9 +453,19 @@ class App:
             review_status=review_status,
             search=search,
         )
+        # Attach a compact per-item check summary in one batch query so the
+        # browse table can render check chips without N+1 detail requests.
+        checks_by_item = self._scan_store.get_checks_for_items(
+            [str(row["item_id"]) for row in rows]
+        )
+        items_payload: list[dict[str, Any]] = []
+        for row in rows:
+            payload = dict(row)
+            payload["checks"] = checks_by_item.get(str(row["item_id"]), [])
+            items_payload.append(payload)
         return Response.json(
             {
-                "items": [dict(row) for row in rows],
+                "items": items_payload,
                 "total": total,
                 "limit": limit,
                 "offset": offset,
@@ -420,6 +476,30 @@ class App:
         detail = self._scan_store.get_item_detail(params["item_id"])
         if detail is None:
             raise ApiError(404, "item not found")
+        return Response.json(detail)
+
+    def _reanalyze_item(self, request: Request, params: dict[str, str]) -> Response:
+        """Re-run one (or all) analyses for a single item and rescore it.
+
+        Body ``{"target": "all" | "vision" | "<check_name>"}`` (default ``all``).
+        Technical checks share one FFprobe pass, so any technical target re-runs
+        the whole technical set; ``vision`` re-runs only the semantic analysis.
+        """
+        item_id = params["item_id"]
+        if self._scan_store.get_item_path(item_id) is None:
+            raise ApiError(404, "item not found")
+        body = request.json()
+        target = "all"
+        if body is not None:
+            if not isinstance(body, dict):
+                raise ApiError(400, "payload must be a JSON object")
+            raw_target = body.get("target", "all")
+            if not isinstance(raw_target, str) or not raw_target.strip():
+                raise ApiError(400, "target must be a string")
+            target = raw_target.strip().lower()
+        detail = self.scan_service.reanalyze(item_id, target)
+        if detail is None:
+            raise ApiError(503, "re-analysis unavailable for the configured source")
         return Response.json(detail)
 
     def _get_thumbnail(self, request: Request, params: dict[str, str]) -> Response:
@@ -437,7 +517,13 @@ class App:
         frame = extract_jpeg_frame(path, self._thumbnail_runner, ffmpeg_bin=self._ffmpeg_bin)
         if frame is None:
             raise ApiError(422, "could not extract a preview frame")
-        return Response.bytes(frame, content_type="image/jpeg")
+        # Thumbnails are stable per item; let the browser cache them so
+        # navigating back to a list view does not re-extract every frame.
+        return Response.bytes(
+            frame,
+            content_type="image/jpeg",
+            extra_headers={"Cache-Control": "private, max-age=86400"},
+        )
 
     #: Extension → MIME type for media files served via ``/file``.
     _MEDIA_MIME: dict[str, str] = {
@@ -693,7 +779,10 @@ class App:
         lang = request.query.get("lang")
         if isinstance(lang, str) and lang.strip():
             self._settings.set("ui_locale", lang.strip().lower())
-        if not self.scan_service.start():
+        # ?full=1 re-analyzes every stored item from scratch (repair path for
+        # wrong results); a normal scan only touches new/changed items.
+        full = request.query.get("full", "").strip().lower() in ("1", "true", "yes")
+        if not self.scan_service.start(force_full=full):
             raise ApiError(409, "a scan is already running")
         return Response.json({"started": True}, status=202)
 

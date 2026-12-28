@@ -17,11 +17,13 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import cast
 
 from .checks import CheckConfig, run_technical_checks
 from .duplicates import cluster_duplicates, dhash_from_gray
 from .ffmpeg import CommandRunner, extract_jpeg_frame, probe_media
-from .models import MediaItem
+from .models import CheckResult, MediaItem, MediaType
 from .scoring import ScoringConfig, score_item
 from .source import MediaSource
 from .storage import ScanStore
@@ -41,6 +43,9 @@ class ScanReport:
     removed_items: int = 0
     duplicate_groups: int = 0
     analyzed_item_ids: list[str] = field(default_factory=list)
+    #: Items whose analysis raised an exception; the scan continues past them.
+    failed_items: int = 0
+    failed_item_ids: list[str] = field(default_factory=list)
 
 
 #: Analysis stages emitted per item, in order.
@@ -111,6 +116,8 @@ class IncrementalScanner:
         self,
         progress: Callable[[MediaItem], None] | None = None,
         on_event: Callable[[ScanEvent], None] | None = None,
+        *,
+        force_full: bool = False,
     ) -> ScanReport:
         """Run one scan cycle.
 
@@ -120,6 +127,10 @@ class IncrementalScanner:
         count as soon as the folder is enumerated, per-item ``stage`` events
         during analysis, and an ``item_done`` event carrying processed/remaining
         counts and an ETA.
+
+        ``force_full=True`` re-analyzes **every** item regardless of stored
+        fingerprints — the repair path when previously recorded results are
+        wrong (a normal incremental scan only touches new/changed items).
         """
         report = ScanReport()
         items = self._source.list_items()
@@ -155,7 +166,7 @@ class IncrementalScanner:
                 duration_seconds=item.duration_seconds,
             )
             previous = self._store.get_check_results(item.item_id)
-            if not fingerprint_changed and previous:
+            if not force_full and not fingerprint_changed and previous:
                 report.unchanged_items += 1
                 continue
             if existed_before:
@@ -189,7 +200,15 @@ class IncrementalScanner:
                         eta_seconds=per_item * (len(pending) - done_count),
                     )
                 )
-            self._analyze(item, report, on_event=on_event, index=index, pending=pending)
+            # One broken file must never abort the whole cycle: isolate
+            # per-item failures, record them in the report, and continue.
+            try:
+                self._analyze(item, report, on_event=on_event, index=index, pending=pending)
+            except Exception:  # noqa: BLE001 - deliberate per-item isolation
+                logger.exception("analysis failed for %s", item.path)
+                with self._report_lock:
+                    report.failed_items += 1
+                    report.failed_item_ids.append(item.item_id)
             if progress is not None:
                 progress(item)
             with self._report_lock:
@@ -294,6 +313,7 @@ class IncrementalScanner:
         semantic = self._semantic_analysis(item)
         if self._analyzer is not None and self._probe_runner is not None:
             emit(STAGE_VISION)
+        self._record_vision_status(item.item_id, semantic)
         emit(STAGE_SCORING)
         score = score_item(results, semantic, self._scoring_config)
         self._store.save_item_score(
@@ -306,8 +326,14 @@ class IncrementalScanner:
         with self._report_lock:
             report.analyzed_item_ids.append(item.item_id)
 
-    def _semantic_analysis(self, item: MediaItem) -> SemanticAnalysis | None:
-        """Run semantic analysis when an analyzer is configured (best effort)."""
+    def _semantic_analysis(
+        self, item: MediaItem, *, use_cache: bool = True
+    ) -> SemanticAnalysis | None:
+        """Run semantic analysis when an analyzer is configured (best effort).
+
+        ``use_cache=False`` forces a fresh model call (used by single-item
+        re-analysis so the user actually gets a new verdict).
+        """
         if self._analyzer is None or self._probe_runner is None:
             return None
         frame = extract_jpeg_frame(item.path, self._probe_runner, ffmpeg_bin=self._ffmpeg_bin)
@@ -317,9 +343,27 @@ class IncrementalScanner:
         return self._analyzer.analyze(
             item,
             frames_b64,
+            use_cache=use_cache,
             cache_get=self._store.get_semantic_cache,
             cache_put=self._store.save_semantic_cache,
         )
+
+    def _record_vision_status(self, item_id: str, semantic: SemanticAnalysis | None) -> None:
+        """Persist an informational ``vision`` check row when semantic analysis failed.
+
+        The row is not part of the scoring weights; it only makes the failure
+        visible in the UI so the item can be marked as partially analyzed and
+        the semantic check re-run on demand. A successful analysis removes any
+        stale marker.
+        """
+        if self._analyzer is None or self._probe_runner is None:
+            return
+        if semantic is None:
+            self._store.save_check_result(
+                item_id, "vision", False, 0.0, json.dumps({"reason": "unavailable"})
+            )
+        else:
+            self._store.delete_check_result(item_id, "vision")
 
     def _compute_dhash(self, item: MediaItem, probe_ok: bool | None) -> None:
         """Extract a grayscale frame and store its dHash (best effort)."""
@@ -334,6 +378,103 @@ class IncrementalScanner:
             self._store.save_dhash(item.item_id, dhash_from_gray(gray))
         except ValueError:
             logger.warning("dHash extraction produced unexpected geometry for %s", item.path)
+
+    #: Technical check names this scanner can re-run (see :meth:`reanalyze_item`).
+    TECHNICAL_CHECKS = frozenset(
+        {"resolution", "corruption", "video_duration", "black_frame", "blur", "exposure"}
+    )
+
+    def reanalyze_item(self, item_id: str, target: str = "all") -> dict[str, object] | None:
+        """Re-run analysis for one stored item and rescore it.
+
+        ``target`` is ``"all"``, ``"vision"``, or a technical check name. The
+        technical checks share a single FFprobe pass, so any technical target
+        re-runs the whole technical set; ``"vision"`` re-runs only the semantic
+        analysis (bypassing the cache). Scoring always runs afterwards so the
+        stored score reflects the fresh results together with the remaining
+        stored ones. Returns the updated item detail, or None when unknown.
+        """
+        meta = self._store.get_item_meta(item_id)
+        if meta is None:
+            return None
+        item = MediaItem(
+            item_id=item_id,
+            path=str(meta["path"]),
+            media_type=MediaType(str(meta["media_type"])),
+            size_bytes=cast(int, meta["size_bytes"]),
+            modified_at=datetime.fromtimestamp(cast(float, meta["modified_at"]), tz=UTC),
+            width=cast("int | None", meta["width"]),
+            height=cast("int | None", meta["height"]),
+            duration_seconds=cast("float | None", meta["duration_seconds"]),
+        )
+        run_technical = target == "all" or target in self.TECHNICAL_CHECKS
+        run_semantic = target == "all" or target == "vision"
+
+        results = self._stored_check_results(item_id)
+        if run_technical and self._probe_runner is not None:
+            probe = probe_media(item.path, self._probe_runner, self._ffprobe_bin)
+            duration = (
+                probe.duration_seconds
+                if probe.duration_seconds is not None
+                else item.duration_seconds
+            )
+            width = probe.width if probe.width is not None else item.width
+            height = probe.height if probe.height is not None else item.height
+            results = run_technical_checks(
+                item.media_type,
+                duration_seconds=duration,
+                width=width,
+                height=height,
+                probe_ok=probe.ok,
+                config=self._config,
+            )
+            for result in results:
+                self._store.save_check_result(
+                    item.item_id,
+                    result.check_name,
+                    result.passed,
+                    result.score,
+                    json.dumps(result.details, sort_keys=True),
+                )
+
+        semantic: SemanticAnalysis | None = None
+        if run_semantic and self._analyzer is not None and self._probe_runner is not None:
+            semantic = self._semantic_analysis(item, use_cache=False)
+            self._record_vision_status(item.item_id, semantic)
+        elif semantic is None and not run_semantic:
+            # Keep any previously cached verdict for scoring purposes.
+            cached = self._store.get_semantic_cache(item_id)
+            if cached is not None:
+                try:
+                    from .vision.analysis import parse_analysis_response
+
+                    semantic = parse_analysis_response(cached)
+                except ValueError:
+                    semantic = None
+
+        score = score_item(results, semantic, self._scoring_config)
+        self._store.save_item_score(
+            item.item_id,
+            score.total_score,
+            score.category.value,
+            score.hard_rule_triggered,
+            json.dumps(score.contributions, sort_keys=True),
+        )
+        return self._store.get_item_detail(item_id)
+
+    def _stored_check_results(self, item_id: str) -> list[CheckResult]:
+        """Rebuild CheckResult objects from stored rows (excluding the vision marker)."""
+        results: list[CheckResult] = []
+        for row in self._store.get_check_results(item_id):
+            name = str(row["check_name"])
+            if name == "vision":
+                continue
+            try:
+                details = json.loads(str(row["details_json"]))
+            except json.JSONDecodeError:
+                details = {}
+            results.append(CheckResult(name, bool(row["passed"]), float(row["score"]), details))
+        return results
 
     def _cluster_duplicates(self) -> int:
         """Recompute duplicate groups from stored hashes; returns group count."""

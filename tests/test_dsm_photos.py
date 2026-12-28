@@ -174,6 +174,67 @@ def test_source_paginates_until_no_more_offset():
     assert [i.item_id for i in items] == ["1", "2"]
 
 
+def test_parse_float_mtime_string_does_not_fall_back_to_now():
+    # FileStation may report mtime as a numeric string with a fractional part;
+    # int("...") would raise and silently stamp the item with "now".
+    payload = {"files": [{"id": 1, "path": "a.jpg", "size": 5, "mtime": "1735689600.75"}]}
+    items = parse_filestation_response(payload, "/photo")
+    assert items[0].modified_at == datetime.fromtimestamp(1735689600, tz=UTC)
+
+
+def test_source_paginates_without_additional_offset():
+    # Some FileStation versions omit additional.offset; a full page must still
+    # advance by the page size instead of truncating the library at 1000 items.
+    from spmanager.dsm.photos import _PAGE_SIZE
+
+    full_page = {
+        "success": True,
+        "data": {
+            "files": [
+                {"id": i, "path": f"f{i}.jpg", "size": 5, "mtime": 1735689600}
+                for i in range(_PAGE_SIZE)
+            ],
+            "additional": {},
+        },
+    }
+    last_page = {
+        "success": True,
+        "data": {
+            "files": [{"id": _PAGE_SIZE, "path": "last.jpg", "size": 5, "mtime": 1735689600}],
+            "additional": {},
+        },
+    }
+
+    responses = dict(LOGIN_OK)
+
+    class PagedTransport(FakeTransport):
+        def __init__(self) -> None:
+            super().__init__(responses)
+            self._list_calls = 0
+
+        def get_json(self, url, params):  # noqa: ANN001, ARG002
+            self.calls.append((url, params))
+            key = (params.get("api", ""), params.get("method", ""))
+            if key == ("SYNO.FileStation.List", "list"):
+                page = full_page if self._list_calls == 0 else last_page
+                self._list_calls += 1
+                return page
+            return super().get_json(url, params)
+
+    client = DsmClient(
+        DsmCredentials(host="nas.example", account="u", password="p"),
+        transport=PagedTransport(),
+    )
+    items = SynologyPhotosSource(client, "photos").list_items()
+    assert len(items) == _PAGE_SIZE + 1
+    offsets = [
+        params.get("offset")
+        for url, params in client.transport.calls  # noqa: SLF001
+        if params.get("api") == "SYNO.FileStation.List"
+    ]
+    assert offsets == ["0", str(_PAGE_SIZE)]
+
+
 @pytest.mark.parametrize(
     "path,expected",
     [

@@ -3,6 +3,11 @@ import {
   Box,
   Button,
   Chip,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
   Grid,
   LinearProgress,
   Paper,
@@ -10,6 +15,7 @@ import {
 } from "@mui/material";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import DownloadIcon from "@mui/icons-material/Download";
+import RefreshIcon from "@mui/icons-material/Refresh";
 import { useCallback, useEffect, useState } from "react";
 
 import type { ApiClient } from "../api/client";
@@ -49,6 +55,7 @@ export default function Dashboard({ client, onOpenItem }: DashboardProps) {
   const { t, locale } = useI18n();
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirmRescan, setConfirmRescan] = useState(false);
 
   const refresh = useCallback(() => {
     client
@@ -74,6 +81,18 @@ export default function Dashboard({ client, onOpenItem }: DashboardProps) {
   const startScan = async () => {
     try {
       await client.startScan(locale);
+      refresh();
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
+  // Full re-scan: re-analyzes every stored item from scratch (repair path for
+  // wrong results). Expensive, so it is hidden behind a confirmation dialog.
+  const rescanAll = async () => {
+    setConfirmRescan(false);
+    try {
+      await client.startScan(locale, true);
       refresh();
     } catch (err) {
       setError(String(err));
@@ -181,6 +200,15 @@ export default function Dashboard({ client, onOpenItem }: DashboardProps) {
           >
             {t("exportCsv")}
           </Button>
+          <Button
+            startIcon={<RefreshIcon />}
+            variant="outlined"
+            color="warning"
+            onClick={() => setConfirmRescan(true)}
+            disabled={scan.state === "running"}
+          >
+            {t("rescanAll")}
+          </Button>
         </Box>
         {scan.error && (
           <Alert severity="error" sx={{ mt: 2 }}>
@@ -231,6 +259,19 @@ export default function Dashboard({ client, onOpenItem }: DashboardProps) {
       </Paper>
 
       <ReviewQueue client={client} onOpenItem={onOpenItem} />
+
+      <Dialog open={confirmRescan} onClose={() => setConfirmRescan(false)}>
+        <DialogTitle>{t("rescanAllConfirmTitle")}</DialogTitle>
+        <DialogContent>
+          <DialogContentText>{t("rescanAllConfirmBody")}</DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmRescan(false)}>{t("cancel")}</Button>
+          <Button variant="contained" color="warning" onClick={rescanAll}>
+            {t("rescanAllConfirmOk")}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

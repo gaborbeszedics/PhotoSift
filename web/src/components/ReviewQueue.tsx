@@ -4,7 +4,6 @@ import {
   Button,
   Card,
   CardActionArea,
-  CardMedia,
   Chip,
   Dialog,
   DialogActions,
@@ -24,9 +23,11 @@ import VisibilityIcon from "@mui/icons-material/Visibility";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ApiClient } from "../api/client";
+import { invalidateThumbnail } from "../api/thumbnailCache";
 import type { ItemRow } from "../api/types";
 import { useI18n } from "../i18n";
 import MediaViewer from "./MediaViewer";
+import Thumbnail from "./Thumbnail";
 
 interface ReviewQueueProps {
   client: ApiClient;
@@ -60,6 +61,7 @@ export default function ReviewQueue({ client, onOpenItem }: ReviewQueueProps) {
     setDeleting(true);
     try {
       await client.deleteItem(deleteTarget.item_id);
+      invalidateThumbnail(deleteTarget.item_id);
       setItems((prev) => prev.filter((i) => i.item_id !== deleteTarget.item_id));
       setDeleteTarget(null);
       setSnack({ ok: true, text: t("deleteDone") });
@@ -175,13 +177,12 @@ export default function ReviewQueue({ client, onOpenItem }: ReviewQueueProps) {
               >
                 <CardActionArea onClick={() => onOpenItem(item.item_id)} sx={{ flexGrow: 1 }}>
                   <Box sx={{ position: "relative" }}>
-                    <CardMedia
-                      component="img"
-                      height="160"
-                      image={client.thumbnailUrl(item.item_id)}
+                    <Thumbnail
+                      client={client}
+                      itemId={item.item_id}
                       alt={item.path}
-                      loading="lazy"
-                      sx={{ bgcolor: "grey.900", objectFit: "cover" }}
+                      height={160}
+                      sx={{ width: "100%" }}
                     />
                     {item.media_type === "video" && (
                       <MovieIcon

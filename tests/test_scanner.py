@@ -5,8 +5,6 @@ from __future__ import annotations
 import json
 from datetime import timedelta
 
-import pytest
-
 from spmanager.checks import CheckConfig
 from spmanager.models import MediaType
 from spmanager.scanner import IncrementalScanner
@@ -59,6 +57,20 @@ def test_second_scan_without_changes_is_all_unchanged(media_source, store):
     assert report.unchanged_items == 1
     assert report.new_items == 0
     assert report.analyzed_item_ids == []
+
+
+def test_force_full_rescan_reanalyzes_unchanged_items(media_source, store):
+    """force_full=True is the repair path: even unchanged items are re-analyzed."""
+    media_source.set_items([make_item("a"), make_item("b")])
+    scanner = IncrementalScanner(media_source, store)
+    scanner.scan()
+
+    report = scanner.scan(force_full=True)
+    assert report.unchanged_items == 0
+    assert set(report.analyzed_item_ids) == {"a", "b"}
+    # A subsequent normal scan is incremental again.
+    report = scanner.scan()
+    assert report.unchanged_items == 2
 
 
 def test_changed_fingerprint_triggers_reanalysis(media_source, store):
@@ -428,7 +440,9 @@ class TestParallelAnalysis:
         final = [e for e in done if e.remaining == 0]
         assert len(final) == 1
 
-    def test_worker_exception_propagates(self, media_source, store):
+    def test_worker_exception_isolated_per_item(self, media_source, store):
+        # One broken file must not abort the whole cycle: the scan completes
+        # and records the failed items instead of raising.
         media_source.set_items([make_item("a"), make_item("b")])
 
         class BrokenRunner(FakeProbeRunner):
@@ -438,8 +452,22 @@ class TestParallelAnalysis:
         scanner = IncrementalScanner(
             media_source, store, probe_runner=BrokenRunner(), max_workers=2
         )
-        with pytest.raises(RuntimeError, match="worker boom"):
-            scanner.scan()
+        report = scanner.scan()
+        assert report.failed_items == 2
+        assert set(report.failed_item_ids) == {"a", "b"}
+        assert report.analyzed_item_ids == []
+
+    def test_sequential_worker_exception_isolated(self, media_source, store):
+        media_source.set_items([make_item("a")])
+
+        class BrokenRunner(FakeProbeRunner):
+            def run(self, args):
+                raise RuntimeError("worker boom")
+
+        scanner = IncrementalScanner(media_source, store, probe_runner=BrokenRunner())
+        report = scanner.scan()
+        assert report.failed_items == 1
+        assert report.failed_item_ids == ["a"]
 
     def test_max_workers_below_one_clamps_to_one(self, media_source, store):
         media_source.set_items([make_item("a")])
@@ -447,3 +475,78 @@ class TestParallelAnalysis:
         assert scanner._max_workers == 1  # noqa: SLF001 - behavior check
         report = scanner.scan()
         assert report.analyzed_item_ids == ["a"]
+
+
+class TestVisionFailureMarker:
+    """A failed semantic analysis must be visible, not silent."""
+
+    def test_endpoint_failure_records_vision_marker(self, media_source, store):
+        from spmanager.vision.client import VisionError
+
+        media_source.set_items([make_item("a")])
+        client = FakeVisionClient(VisionError("connection refused"))
+        analyzer = VisionAnalyzer(client)
+        scanner = IncrementalScanner(
+            media_source, store, probe_runner=FrameAwareRunner(), analyzer=analyzer
+        )
+        scanner.scan()
+        rows = {r["check_name"]: r for r in store.get_check_results("a")}
+        assert "vision" in rows
+        assert json.loads(rows["vision"]["details_json"])["reason"] == "unavailable"
+
+    def test_successful_analysis_leaves_no_marker(self, media_source, store):
+        media_source.set_items([make_item("a")])
+        client = FakeVisionClient(TestSemanticIntegration.GOOD_ANALYSIS)
+        analyzer = VisionAnalyzer(client)
+        scanner = IncrementalScanner(
+            media_source, store, probe_runner=FrameAwareRunner(), analyzer=analyzer
+        )
+        scanner.scan()
+        rows = {r["check_name"]: r for r in store.get_check_results("a")}
+        assert "vision" not in rows
+
+
+class TestReanalyzeItem:
+    """Single-item re-analysis with rescoring (rev 14)."""
+
+    def test_unknown_item_returns_none(self, media_source, store):
+        scanner = IncrementalScanner(media_source, store)
+        assert scanner.reanalyze_item("nope") is None
+
+    def test_reanalyze_reruns_checks_and_rescores(self, media_source, store):
+        media_source.set_items([make_item("a")])
+        scanner = IncrementalScanner(media_source, store, probe_runner=FrameAwareRunner())
+        scanner.scan()
+        before = store.get_item_score("a")["total_score"]
+        detail = scanner.reanalyze_item("a", "all")
+        assert detail is not None
+        after = store.get_item_score("a")["total_score"]
+        assert after == before  # deterministic re-run yields the same score
+        assert detail["score"]["total_score"] == after
+
+    def test_vision_reanalyze_bypasses_cache(self, media_source, store):
+        media_source.set_items([make_item("a")])
+        client = FakeVisionClient(TestSemanticIntegration.GOOD_ANALYSIS)
+        analyzer = VisionAnalyzer(client)
+        scanner = IncrementalScanner(
+            media_source, store, probe_runner=FrameAwareRunner(), analyzer=analyzer
+        )
+        scanner.scan()
+        assert client.calls == 1
+        detail = scanner.reanalyze_item("a", "vision")
+        assert client.calls == 2  # cache bypassed: a fresh model call happened
+        assert detail is not None
+        assert detail["semantic"] is not None
+
+    def test_technical_target_keeps_semantic_contribution(self, media_source, store):
+        media_source.set_items([make_item("a")])
+        client = FakeVisionClient(TestSemanticIntegration.GOOD_ANALYSIS)
+        analyzer = VisionAnalyzer(client)
+        scanner = IncrementalScanner(
+            media_source, store, probe_runner=FrameAwareRunner(), analyzer=analyzer
+        )
+        scanner.scan()
+        detail = scanner.reanalyze_item("a", "blur")
+        assert detail is not None
+        contributions = json.loads(detail["score"]["details_json"])
+        assert "semantic" in contributions  # cached verdict still counted

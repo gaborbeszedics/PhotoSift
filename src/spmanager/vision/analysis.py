@@ -112,11 +112,14 @@ class VisionAnalyzer:
         cache_key: str | None = None,
         cache_get: Any = None,
         cache_put: Any = None,
+        use_cache: bool = True,
     ) -> SemanticAnalysis | None:
         """Analyze one item; returns None when semantic analysis is unavailable.
 
         ``cache_get``/``cache_put`` override the constructor-provided cache
         callbacks for this call (used by the scanner to plug in SQLite).
+        ``use_cache=False`` skips both reading and writing the cache, forcing
+        a fresh model call (single-item re-analysis).
         """
         if not frames_base64:
             return None
@@ -124,7 +127,7 @@ class VisionAnalyzer:
         cache_get = cache_get if cache_get is not None else self._cache_get
         cache_put = cache_put if cache_put is not None else self._cache_put
         key = cache_key or item.item_id
-        if cache_get is not None:
+        if use_cache and cache_get is not None:
             cached = cache_get(key)
             if cached is not None:
                 try:

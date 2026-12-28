@@ -11,6 +11,10 @@ A complete tour of everything PhotoSift does today. For the *why* behind design 
 - **Incremental by design** — every item is fingerprinted by path + size + mtime. Unchanged
   items are skipped entirely; only new or changed media is analyzed. Removed files are marked
   missing, never deleted.
+- **Full re-scan on demand** — the dashboard's **Re-scan all** button (confirmed with a dialog)
+  starts a scan that re-analyzes *every* stored item from scratch (`POST /api/scan?full=1`),
+  ignoring fingerprints and cached results. This is the repair path when previously recorded
+  results are wrong; a normal incremental scan would only touch new/changed items.
 - **Two-pass scan** — pass one filters unchanged items cheaply; pass two runs the expensive
   analysis (FFmpeg probes, AI vision) only where needed.
 - **Parallel analysis** — items are analyzed concurrently in a thread pool. The worker count is
@@ -65,9 +69,13 @@ Local account system: first-run admin setup, PBKDF2-hashed passwords, session to
 ### Dashboard
 
 - Library stats: total items and per-category counts.
-- Scan panel: start/stop, live progress bar, ETA, stage indicator, last report summary.
+- Scan panel: start/stop, live progress bar, ETA, stage indicator, last report summary. A scan
+  is fault-tolerant per item: one unreadable or broken file is logged and counted as a failed
+  item, but never aborts the rest of the cycle.
 - **Review queue** — thumbnail cards for every item awaiting a human decision (review +
-  discard-candidate categories), lazily loaded while scrolling. Each card shows the score bar,
+  discard-candidate categories), lazily loaded while scrolling. Thumbnails are cached in the
+  browser for the session (and sent with `Cache-Control`), so navigating back to the dashboard
+  never re-downloads frames the browser already has. Each card shows the score bar,
   category chip, a **view media** button, and a **delete** button that opens a confirmation
   dialog before permanently removing the file and its analysis record (see safety guarantees).
 - CSV export of the current analysis.
@@ -75,16 +83,28 @@ Local account system: first-run admin setup, PBKDF2-hashed passwords, session to
 ### Browse
 
 - Filterable, paginated table: path search, category filter, review-state filter.
-- Long paths are middle-truncated with the full path in a tooltip; type, category and review
-  values are fully translated.
+- Columns: a mini **thumbnail** (same session cache as the dashboard), the **file name** with
+  its parent directory underneath (the full path lives in the hover tooltip), and small
+  **check chips** showing which analyses ran on the item (green = passed, red = failed;
+  `AI` is the semantic check). Type, size, score, category and review columns follow; the view
+  and delete icons sit side by side in the last column.
 - Per-row **view media** button opens the full-screen viewer without leaving the list, and a
   per-row **delete** button with the same confirmation flow as the review queue.
 
 ### Item detail
 
-- Score headline + category chip + hard-rule badge.
+- Score headline + category chip + hard-rule badge. When any check could not be performed (for
+  example the file was not probed, or the vision endpoint was unreachable) a **Partial score**
+  chip appears next to the headline, with a tooltip listing the missing checks — the stored
+  score then only covers part of the analysis.
 - Score breakdown table (per-check contributions), technical check results, semantic analysis
   (description, tags, issues, quality/relevance), duplicate group members.
+- **Re-run buttons**: every technical check row and the semantic section carry a refresh button
+  that re-runs just that analysis (`POST /api/items/{id}/reanalyze`) and immediately rescores
+  the item with the fresh result. The semantic re-run bypasses the analysis cache, so it always
+  produces a new verdict. Technical checks share one FFprobe pass, so re-running any of them
+  refreshes the whole technical set. A **Full re-analysis** button in the header re-runs the
+  complete analysis for the item (`target=all`, vision cache bypassed) and rescores it.
 - Review actions — **Mark reviewed**, **Mark ignored**, **Reset review** — each confirmed with a
   transient toast message.
 
@@ -140,16 +160,17 @@ All endpoints require a session token (`Authorization: Bearer …`); media endpo
 | `POST /api/auth/setup` | First-run admin account creation |
 | `POST /api/auth/login` / `logout` | Session management |
 | `GET /api/auth/me` | Current user |
-| `GET /api/items` | List items (category/score/review filters, search, pagination) |
+| `GET /api/items` | List items (category/score/review filters, search, pagination); rows include a compact per-item check summary |
 | `GET /api/items/{id}` | Full detail: metadata, score, checks, semantics, duplicates |
+| `POST /api/items/{id}/reanalyze` | Re-run one analysis (`target`: `all`, `vision`, or a check name) and rescore the item |
 | `PUT /api/items/{id}/review` | Set review state |
-| `GET /api/items/{id}/thumbnail` | On-demand JPEG preview frame (FFmpeg) |
+| `GET /api/items/{id}/thumbnail` | On-demand JPEG preview frame (FFmpeg); cached by the browser (`Cache-Control`) |
 | `GET /api/items/{id}/file` | Original media file for full-screen viewing |
 | `GET /api/items/{id}/compress-estimate` | WebP compression estimate (images only) |
 | `POST /api/items/{id}/compress` | Run the WebP conversion for real (needs write permission) |
 | `DELETE /api/items/{id}` | Permanently delete the file and its analysis rows (needs write permission) |
 | `GET /api/fs/browse?path=…` | List readable subdirectories for the folder picker |
-| `GET /api/stats` | Category counts for the dashboard |
+| `GET /api/stats` | Category counts for the dashboard |, `?full=1` for a full re-scan of every item
 | `POST /api/scan` / `GET /api/scan/status` | Start scan (optional `?lang=` locale) / poll status |
 | `GET /api/scan/events` | SSE stream: progress, ETA, stage events |
 | `GET /api/settings` / `PUT /api/settings` | Read/write settings sections (`dsm`, `vision`, `scoring`) |

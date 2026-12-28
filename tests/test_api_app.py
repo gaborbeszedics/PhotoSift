@@ -681,6 +681,23 @@ class TestScanEndpoints:
         wait_for_scan(env.app)
         assert env.settings_store.get("ui_locale") == "hu"
 
+    def test_full_param_forces_full_rescan(self, env):
+        """?full=1 makes the scanner re-analyze every stored item."""
+        seen: list[bool] = []
+
+        class RecordingScanner:
+            def scan(self, progress=None, on_event=None, *, force_full=False):
+                seen.append(force_full)
+                return ScanReport(total_items=0)
+
+        env.app.scan_service._factory = lambda: RecordingScanner()  # noqa: SLF001
+        token = setup_admin(env.app)
+        assert post(env.app, "/api/scan", token=token).status == 202
+        wait_for_scan(env.app)
+        assert post(env.app, "/api/scan?full=1", token=token).status == 202
+        wait_for_scan(env.app)
+        assert seen == [False, True]
+
     def test_concurrent_start_409(self, env):
         blocking = BlockingScanner()
         env.app.scan_service._factory = lambda: blocking  # noqa: SLF001 — test wiring
@@ -1159,3 +1176,72 @@ class TestScanServiceEvents:
         status = service.status()
         # Both items finished, so their stage entries are cleared.
         assert status["item_stages"] == {}
+
+
+class TestReanalyzeEndpoint:
+    """POST /api/items/{id}/reanalyze (rev 14 single-item re-analysis)."""
+
+    def test_unknown_item_is_404(self, env):
+        token = setup_admin(env.app)
+        response = post(env.app, "/api/items/nope/reanalyze", {"target": "all"}, token)
+        assert response.status == 404
+
+    def test_scanner_without_reanalyze_is_503(self, env):
+        token = setup_admin(env.app)
+        seed_item(env.scan_store, "a")
+        # FakeScanner has no reanalyze_item method.
+        response = post(env.app, "/api/items/a/reanalyze", {"target": "all"}, token)
+        assert response.status == 503
+
+    def test_reanalyze_returns_updated_detail(self, env):
+        token = setup_admin(env.app)
+        seed_item(env.scan_store, "a")
+
+        class ReanalyzingScanner(FakeScanner):
+            def reanalyze_item(self, item_id, target="all"):
+                assert target == "blur"
+                return {"item_id": item_id, "score": {"total_score": 0.42}}
+
+        env.app.scan_service = type(env.app.scan_service)(lambda: ReanalyzingScanner())
+        response = post(env.app, "/api/items/a/reanalyze", {"target": "blur"}, token)
+        assert response.status == 200
+        payload = json.loads(response.body)
+        assert payload["score"]["total_score"] == 0.42
+
+    def test_invalid_target_is_400(self, env):
+        token = setup_admin(env.app)
+        seed_item(env.scan_store, "a")
+        response = post(env.app, "/api/items/a/reanalyze", {"target": 5}, token)
+        assert response.status == 400
+
+
+class TestSessionCleanup:
+    """Expired session tokens are purged opportunistically, not per request."""
+
+    def test_cleanup_runs_when_interval_elapsed(self, env):
+        token = setup_admin(env.app)
+        # Pretend the last cleanup was ancient so the next request triggers one.
+        env.app._last_session_cleanup = -1e18  # noqa: SLF001 - behavior check
+        calls = {"n": 0}
+        original = env.auth_store.cleanup_expired
+
+        def counting_cleanup():
+            calls["n"] += 1
+            return original()
+
+        env.auth_store.cleanup_expired = counting_cleanup  # type: ignore[method-assign]
+        get(env.app, "/api/items", token)
+        assert calls["n"] == 1
+        # Second request within the window must not clean up again.
+        get(env.app, "/api/items", token)
+        assert calls["n"] == 1
+
+    def test_list_items_includes_check_summaries(self, env):
+        token = setup_admin(env.app)
+        seed_item(env.scan_store, "a")
+        env.scan_store.save_check_result("a", "blur", True, 0.9, "{}")
+        response = get(env.app, "/api/items", token)
+        assert response.status == 200
+        payload = json.loads(response.body)
+        item = next(i for i in payload["items"] if i["item_id"] == "a")
+        assert item["checks"] == [{"check_name": "blur", "passed": True}]

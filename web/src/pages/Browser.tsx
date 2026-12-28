@@ -28,17 +28,18 @@ import VisibilityIcon from "@mui/icons-material/Visibility";
 import { useCallback, useEffect, useState } from "react";
 
 import type { ApiClient } from "../api/client";
+import { invalidateThumbnail } from "../api/thumbnailCache";
 import type { ItemRow, ReviewStatus } from "../api/types";
 import {
   categoryColor,
   categoryLabelT,
   formatBytes,
   formatScore,
-  middleEllipsis,
   reviewStatusLabel,
 } from "../format";
 import { useI18n } from "../i18n";
 import MediaViewer from "../components/MediaViewer";
+import Thumbnail from "../components/Thumbnail";
 
 interface BrowserProps {
   client: ApiClient;
@@ -46,6 +47,14 @@ interface BrowserProps {
 }
 
 const PAGE_SIZE = 25;
+
+/** Split a stored path into its file name and parent directory name. */
+function splitPath(path: string): { name: string; parent: string } {
+  const parts = path.split(/[\\/]/).filter(Boolean);
+  const name = parts.length > 0 ? parts[parts.length - 1] : path;
+  const parent = parts.length > 1 ? parts[parts.length - 2] : "/";
+  return { name, parent };
+}
 
 export default function Browser({ client, onOpenItem }: BrowserProps) {
   const { t } = useI18n();
@@ -66,6 +75,7 @@ export default function Browser({ client, onOpenItem }: BrowserProps) {
     setDeleting(true);
     try {
       await client.deleteItem(deleteTarget.item_id);
+      invalidateThumbnail(deleteTarget.item_id);
       setItems((prev) => prev.filter((i) => i.item_id !== deleteTarget.item_id));
       setTotal((prev) => Math.max(0, prev - 1));
       setDeleteTarget(null);
@@ -153,79 +163,123 @@ export default function Browser({ client, onOpenItem }: BrowserProps) {
         <Table size="small" sx={{ minWidth: 640 }}>
           <TableHead>
             <TableRow>
-              <TableCell>{t("columnPath")}</TableCell>
+              <TableCell sx={{ width: 56 }}>{t("columnThumb")}</TableCell>
+              <TableCell>{t("columnName")}</TableCell>
+              <TableCell>{t("columnChecks")}</TableCell>
               <TableCell>{t("columnType")}</TableCell>
               <TableCell align="right">{t("columnSize")}</TableCell>
               <TableCell align="right">{t("columnScore")}</TableCell>
               <TableCell>{t("columnCategory")}</TableCell>
               <TableCell>{t("columnReview")}</TableCell>
-              <TableCell align="center" sx={{ width: 48 }} />
+              <TableCell align="center" sx={{ width: 96, whiteSpace: "nowrap" }} />
             </TableRow>
           </TableHead>
           <TableBody>
             {items.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7}>
+                <TableCell colSpan={9}>
                   <Typography color="text.secondary">{t("noItems")}</Typography>
                 </TableCell>
               </TableRow>
             )}
-            {items.map((item) => (
-              <TableRow
-                key={item.item_id}
-                hover
-                sx={{ cursor: "pointer" }}
-                onClick={() => onOpenItem(item.item_id)}
-              >
-                <TableCell sx={{ maxWidth: 380 }}>
-                  <Tooltip title={item.path} arrow>
-                    <Typography
-                      component="span"
-                      sx={{ display: "inline-block", maxWidth: "100%", verticalAlign: "bottom" }}
+            {items.map((item) => {
+              const { name, parent } = splitPath(item.path);
+              return (
+                <TableRow
+                  key={item.item_id}
+                  hover
+                  sx={{ cursor: "pointer" }}
+                  onClick={() => onOpenItem(item.item_id)}
+                >
+                  <TableCell sx={{ width: 56, py: 0.5 }}>
+                    <Thumbnail
+                      client={client}
+                      itemId={item.item_id}
+                      alt={name}
+                      height={40}
+                      sx={{ width: 40, borderRadius: 1 }}
+                    />
+                  </TableCell>
+                  <TableCell sx={{ maxWidth: 320 }}>
+                    <Tooltip title={item.path} arrow>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography
+                          variant="body2"
+                          noWrap
+                          sx={{ fontWeight: 600, maxWidth: "100%" }}
+                        >
+                          {name}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary" noWrap>
+                          {parent}
+                        </Typography>
+                      </Box>
+                    </Tooltip>
+                  </TableCell>
+                  <TableCell sx={{ maxWidth: 260 }}>
+                    {(item.checks ?? []).length === 0 ? (
+                      <Typography variant="caption" color="text.disabled">
+                        {t("checksNone")}
+                      </Typography>
+                    ) : (
+                      <Box sx={{ display: "flex", gap: 0.5, flexWrap: "wrap" }}>
+                        {(item.checks ?? []).map((check) => (
+                          <Chip
+                            key={check.check_name}
+                            size="small"
+                            variant="outlined"
+                            label={
+                              check.check_name === "vision"
+                                ? t("checkVision")
+                                : check.check_name
+                            }
+                            color={check.passed ? "success" : "error"}
+                            sx={{ height: 20, fontSize: "0.68rem" }}
+                          />
+                        ))}
+                      </Box>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {item.media_type === "video" ? t("typeVideo") : t("typePhoto")}
+                  </TableCell>
+                  <TableCell align="right">{formatBytes(item.size_bytes)}</TableCell>
+                  <TableCell align="right">{formatScore(item.total_score)}</TableCell>
+                  <TableCell>
+                    <Chip
+                      size="small"
+                      label={categoryLabelT(t, item.category)}
+                      color={categoryColor(item.category)}
+                      variant="outlined"
+                    />
+                  </TableCell>
+                  <TableCell>{reviewStatusLabel(t, item.review_status)}</TableCell>
+                  <TableCell align="center" sx={{ whiteSpace: "nowrap" }}>
+                    <IconButton
+                      size="small"
+                      aria-label={t("viewMedia")}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setViewingItem(item);
+                      }}
                     >
-                      {middleEllipsis(item.path)}
-                    </Typography>
-                  </Tooltip>
-                </TableCell>
-                <TableCell>
-                  {item.media_type === "video" ? t("typeVideo") : t("typePhoto")}
-                </TableCell>
-                <TableCell align="right">{formatBytes(item.size_bytes)}</TableCell>
-                <TableCell align="right">{formatScore(item.total_score)}</TableCell>
-                <TableCell>
-                  <Chip
-                    size="small"
-                    label={categoryLabelT(t, item.category)}
-                    color={categoryColor(item.category)}
-                    variant="outlined"
-                  />
-                </TableCell>
-                <TableCell>{reviewStatusLabel(t, item.review_status)}</TableCell>
-                <TableCell align="center">
-                  <IconButton
-                    size="small"
-                    aria-label={t("viewMedia")}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setViewingItem(item);
-                    }}
-                  >
-                    <VisibilityIcon fontSize="small" />
-                  </IconButton>
-                  <IconButton
-                    size="small"
-                    aria-label={t("deleteItem")}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setDeleteTarget(item);
-                    }}
-                    sx={{ color: "error.main" }}
-                  >
-                    <DeleteOutlineIcon fontSize="small" />
-                  </IconButton>
-                </TableCell>
-              </TableRow>
-            ))}
+                      <VisibilityIcon fontSize="small" />
+                    </IconButton>
+                    <IconButton
+                      size="small"
+                      aria-label={t("deleteItem")}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDeleteTarget(item);
+                      }}
+                      sx={{ color: "error.main" }}
+                    >
+                      <DeleteOutlineIcon fontSize="small" />
+                    </IconButton>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       </Paper>

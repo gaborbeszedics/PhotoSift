@@ -1,6 +1,6 @@
 SPK_NAME = photosift
 SPK_VERS = 0.1.0
-SPK_REV = 13
+SPK_REV = 14
 SPK_ICON = src/photosift.png
 
 # Pure-Python package (stdlib only, ADR-0012): one universal SPK for every

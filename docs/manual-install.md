@@ -172,12 +172,15 @@ Useful paths on the NAS (SSH):
 - **Uninstall with a choice**: DSM shows an uninstall wizard step with a
   **"Keep my PhotoSift data?"** checkbox (default: on). When kept, the
   `preuninst` hook copies the whole package data directory to
-  `/volume1/@appdata/photosift-backup/photosift-<timestamp>/` before DSM
-  removes the package; reinstalling and copying it back restores settings,
-  the admin account, and scan results. Note: DSM itself always deletes
-  `/var/packages/photosift/` on uninstall — the backup is what preserves data.
-- **Complete wipe**: untick the checkbox in the uninstall wizard (or run the
-  purge action below afterwards) to remove everything with no backup.
+  `/volume1/@appdata/photosift-backup/photosift-<timestamp>/` before the
+  package is removed; reinstalling and copying it back restores settings,
+  the admin account, and scan results. Note: DSM itself does **not** delete
+  `/var/packages/photosift/` on uninstall — the `preuninst` hook is what
+  manages the data directory.
+- **Complete wipe**: untick the checkbox in the uninstall wizard and the
+  `preuninst` hook deletes the entire package data directory (no backup);
+  the next install starts fresh. Alternatively, run the purge action below
+  after uninstalling.
 
   ```bash
   sudo /var/packages/photosift/scripts/start-stop-status purge

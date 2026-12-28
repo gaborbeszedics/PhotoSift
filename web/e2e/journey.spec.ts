@@ -56,7 +56,8 @@ test("browse search opens the item detail with score and semantics", async ({ pa
   await signIn(page);
   await page.getByRole("tab", { name: "Browse" }).click();
   await page.getByLabel("Search path…").fill("sunset");
-  const row = page.getByText("/photos/demo/sunset-beach.jpg");
+  // The browse table shows the file name (full path lives in the tooltip).
+  const row = page.getByText("sunset-beach.jpg", { exact: true });
   await expect(row).toBeVisible({ timeout: 10_000 });
   await row.click();
   await expect(page.getByRole("heading", { name: "/photos/demo/sunset-beach.jpg" })).toBeVisible();
@@ -69,13 +70,13 @@ test("review workflow marks an item as reviewed", async ({ page }) => {
   await signIn(page);
   await page.getByRole("tab", { name: "Browse" }).click();
   await page.getByLabel("Search path…").fill("sunset");
-  await page.getByText("/photos/demo/sunset-beach.jpg").click();
+  await page.getByText("sunset-beach.jpg", { exact: true }).click();
   await page.getByRole("button", { name: "Mark reviewed" }).click();
   // Back in the browser, the reviewed filter must now include the item.
   await page.getByRole("button", { name: "Back" }).click();
   await page.getByLabel("Review").click();
   await page.getByRole("option", { name: "Reviewed" }).click();
-  await expect(page.getByText("/photos/demo/sunset-beach.jpg")).toBeVisible({
+  await expect(page.getByText("sunset-beach.jpg", { exact: true })).toBeVisible({
     timeout: 10_000,
   });
 });
